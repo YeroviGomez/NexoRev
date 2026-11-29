@@ -1,11 +1,55 @@
 # NexoRev
 Aplicación orientada a fisioterapia
 
-Orden para clonar
+## Requisitos
 
-crear entorno y activarlo
-instalar django, psycopg2-binary y Pillow
-clonar repositorio con git clone: url
+- Windows con PowerShell.
+- Python compatible con las dependencias declaradas en `requirements.txt`.
+- PostgreSQL.
+- FFmpeg opcional para generar variantes HLS de los videos.
+- Redis opcional para desplegar Channels con el backend `redis`.
+
+## Instalación
+
+Desde PowerShell:
+
+```powershell
+git clone <URL_DEL_REPOSITORIO>
+cd NexoRev
+python -m venv env
+.\env\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python manage.py migrate
+python manage.py check
+python manage.py runserver
+```
+
+La ruta de trabajo puede variar según la ubicación del repositorio. Para entrar al entorno incluido en la ruta de desarrollo existente, activa `..\Scripts\Activate.ps1` desde la carpeta del proyecto o ejecuta `python -m pip`.
+
+## PostgreSQL
+
+La aplicación usa PostgreSQL por defecto. Los valores configurables son:
+
+- `POSTGRES_DB`: base de datos, predeterminada `nexorev_db`.
+- `POSTGRES_USER`: usuario, predeterminado `nexorev_admin`.
+- `POSTGRES_PASSWORD`: contraseña del usuario.
+- `POSTGRES_HOST`: servidor, predeterminado `localhost`.
+- `POSTGRES_PORT`: puerto, predeterminado `5436`.
+
+La contraseña predeterminada del desarrollo no debe conservarse ni compartirse en producción. Consulta `POSTGRESQL_SETUP.md` para crear la base, el usuario y aplicar las migraciones.
+
+## Variables de correo
+
+- `EMAIL_HOST`
+- `EMAIL_PORT`
+- `EMAIL_USE_TLS`
+- `EMAIL_HOST_USER`
+- `EMAIL_HOST_PASSWORD`
+- `DEFAULT_FROM_EMAIL`
+- `EMAIL_BACKEND` (opcional)
+
+Sin usuario y contraseña SMTP, Django usa el backend de consola. Esto permite desarrollar y revisar 2FA y recuperación sin enviar mensajes externos.
 
 ## Configuración del correo
 
@@ -223,48 +267,14 @@ Los videos cargados antes de instalar FFmpeg seguirán usando el MP4 original;
 para convertirlos a HLS hay que volver a cargarlos o ejecutar una tarea de
 conversión para los registros existentes.
 
-aporte saul 
-en dado caso la base de datos de error ejecutar en orden estos comandos dejando la tabla de ultimo mencionar que debe ser uno por uno para evitar problemas
+Para configurar o reparar PostgreSQL, usa la guía versionada
+`POSTGRESQL_SETUP.md`. No sustituyas las migraciones de Django con tablas SQL
+manuales ni reutilices credenciales heredadas.
 
-CREATE DATABASE nexorev_db;
-CREATE USER nexorev_admin WITH PASSWORD 'abcdabcdab';
-GRANT ALL PRIVILEGES ON DATABASE nexorev_db TO nexorev_admin;
+Las instrucciones SQL manuales heredadas se eliminaron de esta sección porque
+Django debe crear y modificar el esquema mediante migraciones.
 
-
-CREATE TABLE usuarios (
-    id SERIAL PRIMARY KEY,
-    email VARCHAR(254) UNIQUE NOT NULL,
-    password VARCHAR(128) NOT NULL,
-    nombre VARCHAR(150),
-    is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    fecha_creacion TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-GRANT ALL PRIVILEGES ON SCHEMA public TO nexorev_admin;
-ALTER ROLE nexorev_admin SET search_path TO public;
------------
-si fallas al crearlo usalo si no no
-DROP USER nexorev_admin;
-----------
--- Dar control total sobre el esquema public
-GRANT USAGE, CREATE ON SCHEMA public TO nexorev_admin;
-
--- Dar permisos sobre todas las tablas existentes en public
-GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO nexorev_admin;
-
--- Dar permisos sobre todas las secuencias (necesarias para SERIAL/IDENTITY)
-GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO nexorev_admin;
-
--- Dar permisos sobre todas las funciones (por si acaso)
-GRANT ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA public TO nexorev_admin;
-
-ALTER DATABASE nexorev_db OWNER TO nexorev_admin;
-
-------- 
-este bloque es para hacerte dueño de la base de datos asi tenes control total
-GRANT USAGE, CREATE ON SCHEMA public TO nexorev_admin;
-ALTER SCHEMA public OWNER TO nexorev_admin;
-ALTER DATABASE nexorev_db OWNER TO nexorev_admin;
+-
 
 ## Ejecución local con tareas de notificación
 

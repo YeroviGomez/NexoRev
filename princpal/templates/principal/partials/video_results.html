@@ -1,4 +1,4 @@
-<div id="videoResults">
+<div id="videoResults" data-refresh-url="{% url 'videos_page' %}">
   <section class="video-grid" aria-label="Videos de ejercicios">
     {% for video in videos %}{% include "principal/partials/video_card.html" with video=video %}{% empty %}
       <p class="videos-empty">No hay más videos disponibles.</p>

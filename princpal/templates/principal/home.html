@@ -1,5 +1,5 @@
 {% load static %}
-<section class="app-view active" id="inicioView" data-view="inicio">
+<section class="app-view{% if active_view == 'inicio' %} active{% endif %}" id="inicioView" data-view="inicio">
   <header class="page-head section-guide-head">
     <div>
       <h1>Bienvenido a Nexo ReV</h1>
@@ -86,7 +86,7 @@
             <button type="button" id="clearBodyZone" class="body-selection-clear" hidden>Quitar</button>
           </div>
           <p class="body-selection-note">Confirma la región y el lado con el paciente antes de registrar la valoración.</p>
-          <button type="button" class="primary-btn body-diagnosis-continue" data-nav="diagnostico">{% if is_diagnostic_update %}Modificar{% else %}Continuar al diagnóstico{% endif %}</button>
+          <button type="button" class="primary-btn body-diagnosis-continue" data-nav="diagnostico">{% if is_diagnostic_update and patient_diagnostic_modification_request.status == 'aprobada' %}Modificar ahora{% elif is_diagnostic_update and patient_diagnostic_modification_request.status == 'pendiente' %}Solicitud pendiente{% elif is_diagnostic_update %}Solicitar modificación{% else %}Continuar al diagnóstico{% endif %}</button>
         </article>
       {% endif %}
 
@@ -113,6 +113,53 @@
           <span>Ver mi historial</span>
         </button>
       </article>
+      {% if usuario and usuario.role == 'doctor' %}
+        <article class="panel diagnostic-requests-panel" data-review-url="{% url 'review_diagnostic_modification_request' 0 %}">
+          <div class="diagnostic-requests-heading">
+            <div>
+              <p class="diagnostic-requests-eyebrow">CONTROL CLÍNICO</p>
+              <h2>Solicitudes de modificación de diagnóstico</h2>
+            </div>
+            <span class="diagnostic-request-count">
+              {{ diagnostic_modification_requests|slice:":5"|length }} solicitud{{ diagnostic_modification_requests|slice:":5"|length|pluralize:"es" }}
+            </span>
+          </div>
+          {% if diagnostic_modification_requests %}
+            <div class="diagnostic-request-list">
+              {% for request in diagnostic_modification_requests|slice:":5" %}
+                <article class="diagnostic-request-card is-{{ request.status }}" data-diagnostic-request-id="{{ request.id }}">
+                  <div class="diagnostic-request-card-header">
+                    <div class="diagnostic-request-identity">
+                      <strong>{{ request.patient }}</strong>
+                      <time>{{ request.created_at }}</time>
+                    </div>
+                    <span class="diagnostic-request-status-badge is-{{ request.status }}">{{ request.status_display }}</span>
+                  </div>
+                  <div class="diagnostic-request-details">
+                    <p><span>Zona afectada</span><strong>{{ request.diagnosis_zone|default:"Sin zona" }}</strong></p>
+                    <p><span>Dolor registrado</span><strong>{{ request.diagnosis_pain }}/10</strong></p>
+                  </div>
+                  {% if request.reason %}<p class="diagnostic-request-motive"><strong>Motivo</strong>{{ request.reason }}</p>{% endif %}
+                  {% if request.response %}<p class="diagnostic-request-motive"><strong>Respuesta</strong>{{ request.response }}</p>{% endif %}
+                  {% if request.status == 'pendiente' %}
+                    <div class="diagnostic-request-actions">
+                      <button type="button" class="diagnostic-request-approve" data-diagnostic-request-action="aprobar" data-diagnostic-request-id="{{ request.id }}">Aceptar modificación</button>
+                      <button type="button" class="diagnostic-request-reject" data-diagnostic-request-action="rechazar" data-diagnostic-request-id="{{ request.id }}">Rechazar</button>
+                    </div>
+                  {% endif %}
+                </article>
+              {% endfor %}
+            </div>
+          {% else %}
+            <div class="diagnostic-request-empty">
+              <div>
+                <strong>Todo al día</strong>
+                <p>No hay solicitudes de modificación de diagnóstico.</p>
+              </div>
+            </div>
+          {% endif %}
+        </article>
+      {% endif %}
       {% if usuario and usuario.role == 'doctor' %}
         <article class="panel patients-panel">
           <div class="section-head">

@@ -137,11 +137,57 @@
 .video-detail-heading h1 { font-size: clamp(1.7rem, 4vw, 2.7rem); line-height: 1.1; }
 .video-detail-heading p { margin: 0.5rem 0 0; color: var(--muted); }
 .detail-category { flex: 0 0 auto; }
+.video-review-layout { width: min(960px, 100%); margin: 0 auto; }
+.video-review-layout.posture-review-active { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 1rem; }
 .video-player-frame { position: relative; width: min(960px, 100%); margin: 0 auto; overflow: hidden; aspect-ratio: 16 / 9; border-radius: 1rem; background: #071124; box-shadow: 0 1.25rem 3rem rgba(7, 17, 36, 0.18); }
+.posture-review-active .video-player-frame { width: 100%; }
 .video-player-frame iframe { width: 100%; height: 100%; border: 0; }
 .video-player-frame video { width: 100%; height: 100%; display: block; background: #071124; }
 .video-load-error { position: absolute; inset: 50% 1rem auto; margin: 0; color: #fff; text-align: center; }
 .video-quality-status { position: absolute; top: 0.75rem; left: 0.75rem; z-index: 2; border-radius: 0.35rem; padding: 0.3rem 0.5rem; color: #fff; background: rgba(7,17,36,0.78); font-size: 0.72rem; font-weight: 800; }
+.posture-review-panel { width: min(960px, 100%); margin: 1.25rem auto 0; padding: 1.2rem 1.35rem; display: grid; justify-items: start; gap: 0.8rem; border: 1px solid #c7e8df; border-radius: 0.8rem; background: var(--surface); }
+.posture-review-active .posture-review-panel { width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; background: transparent; }
+.posture-review-active .posture-review-panel h2, .posture-review-active #postureReviewButton { display: none; }
+.posture-review-panel h2 { margin: 0; color: var(--ink); font-size: 1.15rem; }
+.posture-config-panel > p { margin: 0; color: var(--muted); }
+.posture-config-form { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 0.9rem; }
+.posture-config-form label { display: grid; gap: 0.35rem; color: var(--ink); font-size: 0.9rem; font-weight: 700; }
+.posture-config-form select, .posture-config-form input { width: 100%; min-height: 2.65rem; border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.45rem 0.65rem; color: var(--ink); background: var(--surface); font: inherit; }
+.posture-config-form select:focus-visible, .posture-config-form input:focus-visible { outline: 3px solid #0f766e; outline-offset: 2px; }
+.posture-config-form button { grid-column: 1 / -1; justify-self: start; }
+.posture-config-form button:disabled { opacity: 0.65; cursor: wait; }
+.posture-review-button { min-height: 2.7rem; border: 0; border-radius: 0.5rem; padding: 0 1rem; color: #ffffff; background: var(--teal); font-weight: 800; cursor: pointer; }
+.posture-review-button:hover { background: var(--dark); }
+.posture-review-button:focus-visible { outline: 3px solid #f59e0b; outline-offset: 3px; }
+.posture-review-status { min-height: 1.25rem; margin: 0; color: var(--ink); font-weight: 700; }
+.posture-review-notice { margin: 0; border-left: 3px solid #b45309; padding-left: 0.7rem; color: #78350f; font-size: 0.9rem; font-weight: 700; }
+.posture-config-summary { width: 100%; border-radius: 0.6rem; padding: 0.8rem; color: var(--ink); background: var(--surface-soft); }
+.posture-config-summary[hidden] { display: none; }
+.posture-config-summary h3, .posture-setup-config h3 { margin: 0 0 0.55rem; font-size: 0.95rem; }
+.posture-config-summary dl, .posture-setup-config dl { margin: 0; display: grid; gap: 0.45rem; }
+.posture-config-summary dl div, .posture-setup-config dl div { display: flex; justify-content: space-between; gap: 0.75rem; }
+.posture-config-summary dt, .posture-setup-config dt { color: var(--muted); }
+.posture-config-summary dd, .posture-setup-config dd { margin: 0; color: var(--ink); font-weight: 800; text-align: right; }
+.posture-setup-dialog { width: min(34rem, calc(100vw - 2rem)); max-width: none; max-height: calc(100vh - 2rem); margin: auto; padding: 0; overflow: auto; border: 0; border-radius: 1rem; color: var(--ink); background: var(--surface); box-shadow: 0 1rem 3rem rgba(7, 17, 36, 0.25); }
+.posture-setup-dialog::backdrop { background: rgba(3, 10, 24, 0.68); }
+.posture-setup-card { position: relative; padding: 1.5rem; }
+.posture-setup-card h2 { margin: 0.5rem 2rem 0.65rem 0; color: var(--ink); font-size: 1.4rem; }
+.posture-setup-card > p { margin: 0 0 1rem; color: var(--muted); line-height: 1.55; }
+.posture-setup-config { margin-top: 1rem; border-radius: 0.6rem; padding: 0.9rem; background: var(--surface-soft); }
+.posture-setup-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 0.65rem; margin-top: 1.2rem; }
+.posture-setup-actions button { min-height: 2.65rem; padding: 0.45rem 0.9rem; border-radius: 0.55rem; font: inherit; font-weight: 700; cursor: pointer; }
+.posture-setup-actions .tutorial-nav-btn { border: 1px solid var(--line); color: var(--ink); background: var(--surface); }
+.posture-setup-actions .tutorial-next-btn { border: 0; color: #fff; background: var(--teal); }
+.posture-setup-actions .tutorial-next-btn:hover { background: var(--dark); }
+.posture-camera-stage { width: 100%; display: grid; justify-items: center; gap: 0.75rem; }
+.posture-camera-stage[hidden] { display: none; }
+.posture-camera-frame { position: relative; width: min(640px, 100%); overflow: hidden; aspect-ratio: 4 / 3; border: 1px solid var(--line); border-radius: 0.75rem; background: #020817; }
+.posture-review-active .posture-camera-frame { width: 100%; max-width: none; }
+.posture-camera-frame video, .posture-camera-frame canvas { position: absolute; inset: 0; width: 100%; height: 100%; transform: scaleX(-1); }
+.posture-camera-frame video { object-fit: fill; }
+.posture-camera-frame canvas { pointer-events: none; }
+.posture-camera-stop { min-height: 2.6rem; border: 1px solid #b91c1c; border-radius: 0.5rem; padding: 0 1rem; color: #991b1b; background: #fff; font: inherit; font-weight: 800; cursor: pointer; }
+.posture-camera-stop:focus-visible { outline: 3px solid #f59e0b; outline-offset: 3px; }
 .routine-completion { width: min(960px, 100%); margin: 1.25rem auto 0; padding: 1.2rem 1.35rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; border: 1px solid #c7e8df; border-radius: 0.8rem; background: var(--surface); }
 .routine-completion h2 { margin: 0.3rem 0 0.15rem; font-size: 1.15rem; }
 .routine-completion p { margin: 0; color: var(--muted); font-size: 0.88rem; }
@@ -161,7 +207,8 @@
 .motivation-modal-card h2 { margin: 0.4rem 0; font-size: 1.6rem; }
 .motivation-modal-card p { margin: 0 0 1.25rem; color: var(--muted); font-size: 1rem; }
 .motivation-action { width: 100%; min-height: 2.6rem; border: 0; border-radius: 0.5rem; color: #ffffff; background: var(--dark); font-weight: 800; cursor: pointer; }
-@media (max-width: 560px) { .routine-completion { align-items: stretch; flex-direction: column; } .complete-routine-button { justify-content: center; } }
+@media (max-width: 560px) { .routine-completion { align-items: stretch; flex-direction: column; } .complete-routine-button { justify-content: center; } .posture-review-panel { padding: 1rem; } .posture-review-button, .posture-camera-stop { width: 100%; } .posture-config-form button { justify-self: stretch; } }
+@media (max-width: 760px) { .video-review-layout.posture-review-active { grid-template-columns: minmax(0, 1fr); } .posture-review-active .posture-review-panel { margin-top: 0; } }
 .recommendations-section { max-width: 1066px; margin: 3.5rem auto 0; }
 .recommendations-heading { display: flex; align-items: end; justify-content: space-between; gap: 1rem; margin-bottom: 1.1rem; }
 .recommendations-heading h2 { font-size: 1.55rem; }

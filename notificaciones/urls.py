@@ -4,6 +4,7 @@ from . import views
 
 
 urlpatterns = [
+    path('postura/<path:video_id>/', views.configuracion_postura, name='notif_configuracion_postura'),
     path('alertas/', views.alertas_dolor, name='notif_alertas'),
     path('alertas/<int:alerta_id>/vista/', views.marcar_alerta_vista, name='notif_alerta_vista'),
     path('alertas/<int:alerta_id>/atendida/', views.marcar_alerta_atendida, name='notif_alerta_atendida'),

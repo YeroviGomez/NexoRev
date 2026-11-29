@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -8,16 +9,23 @@ from django.http import JsonResponse
 from django.utils import timezone
 
 from crear_cuenta.models import Usuario
-from princpal.models import Paciente, Sesion
+from princpal.models import Paciente, Sesion, Video
 from .forms import RecordatorioForm
 from .exports import exportar_reporte_pdf, exportar_reporte_xlsx
-from .models import AlertaDolor, Recordatorio
+from .models import (
+    AlertaDolor,
+    ConfiguracionPostura,
+    HistorialConfiguracionPostura,
+    Recordatorio,
+)
 from .services import inicio_de_semana, resumen_semanal
 
 
 PAGE_SIZE_DEFAULT = 20
 PAGE_SIZE_MAX = 100
 REPORTE_PACIENTES_MAX = 200
+POSTURE_VIDEO_ID_PATTERN = re.compile(r'[A-Za-z0-9_-]{1,64}\Z')
+YOUTUBE_VIDEO_ID_PATTERN = re.compile(r'[A-Za-z0-9_-]{11}\Z')
 
 
 def _error(message, status):
@@ -40,6 +48,146 @@ def _active_doctor(request):
     if doctor is None:
         return None, _error('No se encontró un médico activo para esta sesión.', 403)
     return doctor, None
+
+
+def _validate_posture_video_id(video_id):
+    if not POSTURE_VIDEO_ID_PATTERN.fullmatch(video_id):
+        return _error('El identificador del video no tiene un formato válido.', 400)
+
+    if video_id.startswith('local-'):
+        local_id = video_id[len('local-'):]
+        if not local_id.isascii() or not local_id.isdecimal():
+            return _error('El identificador del video local no es válido.', 400)
+
+        video_pk = int(local_id)
+        if video_pk <= 0 or video_pk > 9223372036854775807:
+            return _error('No se encontró el video local.', 404)
+        if not Video.objects.filter(pk=video_pk).exists():
+            return _error('No se encontró el video local.', 404)
+    elif not YOUTUBE_VIDEO_ID_PATTERN.fullmatch(video_id):
+        return _error('El identificador de YouTube debe tener 11 caracteres.', 400)
+
+    return None
+
+
+def _serialize_posture_config(configuracion):
+    return {
+        'success': True,
+        'estado': configuracion.estado if configuracion else 'sin_configurar',
+        'posicion_camara': configuracion.posicion_camara if configuracion else None,
+        'articulacion': configuracion.articulacion if configuracion else None,
+        'lado': configuracion.lado if configuracion else None,
+        'angulo_min': configuracion.angulo_min if configuracion else None,
+        'angulo_max': configuracion.angulo_max if configuracion else None,
+        'tolerancia_grados': configuracion.tolerancia_grados if configuracion else None,
+    }
+
+
+def configuracion_postura(request, video_id):
+    if request.method not in ('GET', 'PUT'):
+        return _error('Método no permitido.', 405)
+    if not request.session.get('current_user'):
+        return _error('Tu sesión expiró. Inicia sesión nuevamente.', 401)
+
+    if request.method == 'GET':
+        error = _validate_posture_video_id(video_id)
+        if error:
+            return error
+        configuracion = ConfiguracionPostura.objects.filter(video_id=video_id).first()
+        return JsonResponse(_serialize_posture_config(configuracion))
+
+    doctor, error = _active_doctor(request)
+    if error:
+        return error
+    error = _validate_posture_video_id(video_id)
+    if error:
+        return error
+
+    try:
+        payload = json.loads(request.body.decode('utf-8'))
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return _error('El cuerpo debe contener JSON válido.', 400)
+    if not isinstance(payload, dict):
+        return _error('El cuerpo JSON debe ser un objeto.', 400)
+
+    configurable_fields = {
+        'posicion_camara',
+        'articulacion',
+        'lado',
+        'angulo_min',
+        'angulo_max',
+    }
+    allowed_fields = configurable_fields | {'estado', 'tolerancia_grados'}
+    unknown_fields = set(payload) - allowed_fields
+    if unknown_fields or 'estado' not in payload:
+        return _error('El objeto JSON tiene campos faltantes o no permitidos.', 400)
+
+    estado = payload['estado']
+    if (
+        not isinstance(estado, str)
+        or estado not in {choice[0] for choice in ConfiguracionPostura.ESTADO_CHOICES}
+    ):
+        return _error('El valor de estado no es válido.', 400)
+
+    configuracion_fields = {field_name: None for field_name in configurable_fields}
+    if estado == ConfiguracionPostura.ESTADO_HABILITADO:
+        missing_fields = configurable_fields - set(payload)
+        if missing_fields:
+            return _error('El estado habilitado requiere todos los campos de configuración.', 400)
+
+        choice_fields = {
+            'posicion_camara': ConfiguracionPostura.POSICION_CHOICES,
+            'articulacion': ConfiguracionPostura.ARTICULACION_CHOICES,
+            'lado': ConfiguracionPostura.LADO_CHOICES,
+        }
+        for field_name, choices in choice_fields.items():
+            value = payload[field_name]
+            if not isinstance(value, str) or value not in {choice[0] for choice in choices}:
+                return _error(f'El valor de {field_name} no es válido.', 400)
+
+        for field_name in ('angulo_min', 'angulo_max'):
+            value = payload[field_name]
+            if type(value) is not int:
+                return _error(f'{field_name} debe ser un entero.', 400)
+            if not 0 <= value <= 180:
+                return _error(f'{field_name} debe estar entre 0 y 180.', 400)
+            configuracion_fields[field_name] = value
+        if configuracion_fields['angulo_min'] > configuracion_fields['angulo_max']:
+            return _error('angulo_min no puede ser mayor que angulo_max.', 400)
+
+        configuracion_fields.update({
+            field_name: payload[field_name]
+            for field_name in choice_fields
+        })
+
+    tolerance = None
+    if 'tolerancia_grados' in payload:
+        tolerance = payload['tolerancia_grados']
+        if type(tolerance) is not int:
+            return _error('tolerancia_grados debe ser un entero.', 400)
+        if not 0 <= tolerance <= 45:
+            return _error('tolerancia_grados debe estar entre 0 y 45.', 400)
+
+    defaults = {
+        'estado': estado,
+        **configuracion_fields,
+        'actualizado_por': doctor,
+    }
+    if tolerance is not None:
+        defaults['tolerancia_grados'] = tolerance
+    with transaction.atomic():
+        configuracion, _ = ConfiguracionPostura.objects.update_or_create(
+            video_id=video_id,
+            defaults=defaults,
+        )
+        HistorialConfiguracionPostura.objects.create(
+            video_id=video_id,
+            estado=configuracion.estado,
+            articulacion=configuracion.articulacion or '',
+            lado=configuracion.lado or '',
+            doctor=doctor,
+        )
+    return JsonResponse(_serialize_posture_config(configuracion))
 
 
 def _parse_positive_int(value, label):

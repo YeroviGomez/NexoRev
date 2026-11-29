@@ -1,6 +1,6 @@
 {% if usuario and usuario.role == 'doctor' %}
 <section
-  class="app-view dashboard-view weekly-report-view"
+  class="app-view dashboard-view weekly-report-view{% if active_view == 'reportes' %} active{% endif %}"
   id="weeklyReportView"
   data-view="reportes"
   data-report-url="{% url 'notif_reporte_semanal' %}"

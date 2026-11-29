@@ -2,6 +2,13 @@ const sidebarToggle = document.getElementById("sidebarToggle");
 const navTriggers = document.querySelectorAll("[data-nav]");
 const sidebarLinks = document.querySelectorAll(".sidebar-link[data-nav]");
 const appViews = document.querySelectorAll(".app-view");
+const appShell = document.querySelector(".app-shell");
+
+appViews.forEach((view) => {
+  if (appShell && view.parentElement !== appShell) {
+    appShell.appendChild(view);
+  }
+});
 const calendarGrid = document.getElementById("calendarDays");
 const calendarTitle = document.getElementById("calendarMonthTitle");
 const calendarSelectedDate = document.getElementById("calendarSelectedDate");
@@ -32,6 +39,99 @@ const bodyMapViewButtons = document.querySelectorAll('.body-map-views [data-body
 let currentBodyView = 'frontal';
 let selectedBodyArea = null;
 const selectedBodyZoneStorageKey = `nexorev_selected_body_zone_${favoriteUser}`;
+
+const getCsrfToken = () => document.querySelector('meta[name="csrf-token"]')?.content || '';
+
+const requestDiagnosticButton = document.getElementById('requestDiagnosticModification');
+const diagnosticLock = document.querySelector('.diagnostic-lock[data-request-url]');
+requestDiagnosticButton?.addEventListener('click', async () => {
+  if (!diagnosticLock) return;
+  const reason = document.getElementById('diagnosticModificationReason')?.value.trim() || '';
+  const feedback = document.getElementById('diagnosticModificationFeedback');
+  requestDiagnosticButton.disabled = true;
+  try {
+    const response = await fetch(diagnosticLock.dataset.requestUrl, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'X-CSRFToken': getCsrfToken(),
+        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+      },
+      body: new URLSearchParams({ motivo: reason }),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo enviar la solicitud.');
+    const textarea = document.getElementById('diagnosticModificationReason');
+    if (textarea) {
+      textarea.value = 'Solicitud pendiente';
+      textarea.disabled = true;
+    }
+    requestDiagnosticButton.remove();
+    const status = diagnosticLock.querySelector('.diagnostic-lock-status');
+    if (status) {
+      const message = document.createElement('div');
+      const title = document.createElement('strong');
+      title.textContent = 'Solicitud pendiente';
+      const description = document.createElement('p');
+      description.textContent = 'El profesional revisará tu solicitud de modificación.';
+      message.append(title, description);
+      status.replaceChildren(message);
+    }
+    const homeRequestButton = document.querySelector('.body-diagnosis-continue');
+    if (homeRequestButton) {
+      homeRequestButton.textContent = 'Solicitud pendiente';
+      homeRequestButton.disabled = true;
+    }
+    if (feedback) feedback.textContent = 'Tu solicitud fue enviada correctamente.';
+    window.showSuccess('Solicitud enviada', 'El profesional revisará tu solicitud de modificación.');
+  } catch (error) {
+    requestDiagnosticButton.disabled = false;
+    if (feedback) feedback.textContent = error.message;
+    window.showAlert('No se pudo enviar la solicitud', error.message);
+  }
+});
+
+const diagnosticRequestsSection = document.querySelector('.diagnostic-requests-panel[data-review-url]');
+diagnosticRequestsSection?.addEventListener('click', async (event) => {
+  const button = event.target.closest('button[data-diagnostic-request-action]');
+  if (!button) return;
+  const card = button.closest('.diagnostic-request-card');
+  const reviewUrl = diagnosticRequestsSection.dataset.reviewUrl.replace('/0/', `/${button.dataset.diagnosticRequestId}/`);
+  button.disabled = true;
+  try {
+    const response = await fetch(reviewUrl, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'X-CSRFToken': getCsrfToken(),
+        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+      },
+      body: new URLSearchParams({
+        accion: button.dataset.diagnosticRequestAction,
+      }),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo revisar la solicitud.');
+    card.querySelector('.diagnostic-request-actions')?.remove();
+    const status = card.querySelector('.diagnostic-request-status-badge');
+    if (status) {
+      status.textContent = data.status_display;
+      status.className = `diagnostic-request-status-badge is-${data.status}`;
+    }
+    card.classList.remove('is-pendiente');
+    card.classList.add(`is-${data.status}`);
+    window.showSuccess(
+      button.dataset.diagnosticRequestAction === 'aprobar' ? 'Solicitud aprobada' : 'Solicitud rechazada',
+      button.dataset.diagnosticRequestAction === 'aprobar'
+        ? 'El paciente ya puede modificar su diagnóstico.'
+        : 'La solicitud se marcó como rechazada.',
+    );
+    window.refreshDoctorHistory?.();
+  } catch (error) {
+    button.disabled = false;
+    window.showAlert('No se pudo revisar la solicitud', error.message);
+  }
+});
 
 const setBodyView = (view) => {
   currentBodyView = view;
@@ -166,11 +266,15 @@ const initializeCalendar = () => {
     String(date.getDate()).padStart(2, '0'),
   ].join('-');
   const sessionsByDate = new Map();
-  calendarSessions.forEach((session) => {
-    const sessions = sessionsByDate.get(session.date) || [];
-    sessions.push(session);
-    sessionsByDate.set(session.date, sessions);
-  });
+  const indexCalendarSessions = () => {
+    sessionsByDate.clear();
+    calendarSessions.forEach((session) => {
+      const sessions = sessionsByDate.get(session.date) || [];
+      sessions.push(session);
+      sessionsByDate.set(session.date, sessions);
+    });
+  };
+  indexCalendarSessions();
   const today = new Date();
   const todayKey = getDateKey(today);
   const nextSession = calendarSessions
@@ -312,6 +416,82 @@ const initializeCalendar = () => {
     });
   };
 
+  const updatePatientRescheduleHistory = (request, session) => {
+    const historyList = document.getElementById('patientRescheduleRequestHistory');
+    if (!historyList || !request) return;
+    let card = historyList.querySelector(`[data-reschedule-request-id="${request.id}"]`);
+    if (!card) {
+      const empty = historyList.querySelector('.reschedule-history-empty');
+      empty?.remove();
+      card = document.createElement('article');
+      card.className = 'reschedule-history-card';
+      card.dataset.rescheduleRequestId = String(request.id);
+      const heading = document.createElement('div');
+      heading.className = 'reschedule-history-card-heading';
+      const identity = document.createElement('div');
+      const title = document.createElement('h3');
+      title.textContent = session.objective || 'Sesión agendada';
+      const original = document.createElement('span');
+      original.className = 'reschedule-history-original';
+      original.textContent = `Sesión original · ${request.original_date}`;
+      identity.append(title, original);
+      const badge = document.createElement('span');
+      badge.className = 'reschedule-history-badge';
+      badge.textContent = request.status_display;
+      heading.append(identity, badge);
+      const details = document.createElement('div');
+      details.className = 'reschedule-history-details';
+      const requested = document.createElement('p');
+      requested.innerHTML = '<span>Fecha solicitada</span>';
+      const requestedValue = document.createElement('strong');
+      requestedValue.textContent = request.requested_date;
+      requested.append(requestedValue);
+      details.append(requested);
+      const reason = document.createElement('div');
+      reason.className = 'reschedule-history-message';
+      const reasonText = document.createElement('p');
+      const reasonLabel = document.createElement('strong');
+      reasonLabel.textContent = 'Tu motivo';
+      reasonText.append(reasonLabel, document.createTextNode(request.reason || 'Sin motivo indicado'));
+      reason.append(reasonText);
+      const nextStep = document.createElement('p');
+      nextStep.className = 'reschedule-history-next-step';
+      card.append(heading, details, reason, nextStep);
+      historyList.prepend(card);
+    }
+
+    card.classList.remove('is-pendiente', 'is-aprobada', 'is-rechazada');
+    card.classList.add(`is-${request.status}`);
+    const badge = card.querySelector('.reschedule-history-badge');
+    if (badge) {
+      badge.className = `reschedule-history-badge is-${request.status}`;
+      badge.textContent = request.status_display;
+    }
+    const details = card.querySelector('.reschedule-history-details');
+    if (request.status === 'aprobada' && session.session_date_display && details
+      && !details.querySelector('[data-confirmed-session-date]')) {
+      const confirmed = document.createElement('p');
+      const label = document.createElement('span');
+      label.textContent = 'Nueva fecha confirmada';
+      const value = document.createElement('strong');
+      value.dataset.confirmedSessionDate = 'true';
+      value.textContent = session.session_date_display;
+      confirmed.append(label, value);
+      details.append(confirmed);
+    }
+    const nextStep = card.querySelector('.reschedule-history-next-step');
+    if (nextStep) {
+      nextStep.textContent = request.status === 'pendiente'
+        ? request.alternative_date
+          ? 'Tu sesión conserva la fecha actual hasta que respondas a esta propuesta.'
+          : 'Pendiente de revisión. Tu sesión conserva la fecha original.'
+        : request.status === 'aprobada'
+          ? 'El cambio fue aprobado y la sesión ya tiene la nueva fecha.'
+          : 'La solicitud fue rechazada. Tu sesión conserva la fecha original.';
+    }
+    card.querySelector('.reschedule-history-actions')?.remove();
+  };
+
   calendarSessionList.addEventListener('submit', async (event) => {
     const form = event.target.closest('.calendar-reschedule-form');
     if (!form) return;
@@ -333,10 +513,20 @@ const initializeCalendar = () => {
       });
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo enviar la solicitud.');
-      window.location.reload();
+      const session = calendarSessions.find((item) => item.id === Number(form.dataset.sessionId));
+      if (session) {
+        session.request = data.request;
+        session.status = 'reagendamiento_solicitado';
+        session.status_display = 'Reagendamiento solicitado';
+        updatePatientRescheduleHistory(data.request, session);
+        indexCalendarSessions();
+        render();
+      }
+      window.showSuccess('Solicitud enviada', 'Tu sesión conserva la fecha actual hasta que el profesional responda.');
     } catch (error) {
       feedback.textContent = error instanceof Error ? error.message : String(error);
       submit.disabled = false;
+      window.showAlert('No se pudo solicitar el cambio', feedback.textContent);
     }
   });
 
@@ -355,10 +545,34 @@ const initializeCalendar = () => {
       });
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo responder a la propuesta.');
-      window.location.reload();
+      const session = calendarSessions.find((item) => item.request?.id === Number(button.dataset.requestId));
+      if (session) {
+        session.request.status = data.status;
+        session.request.status_display = data.status_display;
+        if (data.session_date_local) {
+          const [date, time] = data.session_date_local.split('T');
+          session.date = date;
+          session.time = time;
+          session.session_date_display = data.session_date_display;
+        }
+        session.status = 'programada';
+        session.status_display = 'Programada';
+        updatePatientRescheduleHistory(session.request, session);
+        indexCalendarSessions();
+        render();
+      }
+      window.showSuccess(
+        data.status === 'aprobada' ? 'Cambio aceptado' : 'Propuesta rechazada',
+        data.status === 'aprobada'
+          ? 'La sesión ya aparece en tu calendario con la nueva fecha.'
+          : 'La sesión mantiene su fecha actual.',
+      );
     } catch (error) {
       button.disabled = false;
-      window.alert(error instanceof Error ? error.message : String(error));
+      window.showAlert(
+        'No se pudo responder a la propuesta',
+        error instanceof Error ? error.message : String(error),
+      );
     }
   };
 
@@ -424,6 +638,46 @@ const initializeCalendar = () => {
     calendarSelectedDate.dateTime = selectedDate;
     renderAgenda();
   };
+
+  window.addEventListener('calendar-session-created', (event) => {
+    const session = event.detail;
+    if (!session || calendarSessions.some((item) => item.id === session.id)) return;
+    calendarSessions.push(session);
+    indexCalendarSessions();
+    render();
+    window.refreshDoctorHistory?.();
+  });
+  window.addEventListener('calendar-reschedule-updated', (event) => {
+    const update = event.detail;
+    const session = calendarSessions.find((item) => item.request?.id === Number(update?.requestId));
+    if (!session || !update) return;
+    session.request.status = update.status;
+    session.request.status_display = update.statusDisplay;
+    session.request.alternative_date = update.alternativeDate || session.request.alternative_date;
+    if (update.sessionDateLocal) {
+      const [date, time] = update.sessionDateLocal.split('T');
+      session.date = date;
+      session.time = time;
+      session.session_date_display = update.sessionDateDisplay;
+    }
+    session.status = update.status === 'pendiente' ? 'reagendamiento_solicitado' : 'programada';
+    session.status_display = update.status === 'pendiente' ? 'Reagendamiento solicitado' : 'Programada';
+    indexCalendarSessions();
+    updatePatientRescheduleHistory(session.request, session);
+    render();
+    window.refreshDoctorHistory?.();
+  });
+  window.addEventListener('calendar-session-date-updated', (event) => {
+    const update = event.detail;
+    const session = calendarSessions.find((item) => item.id === Number(update?.sessionId));
+    if (!session || !update) return;
+    const [date, time] = update.sessionDateLocal.split('T');
+    session.date = date;
+    session.time = time;
+    indexCalendarSessions();
+    render();
+    window.refreshDoctorHistory?.();
+  });
 
   calendarPrevious?.addEventListener('click', () => {
     displayedMonth = new Date(displayedMonth.getFullYear(), displayedMonth.getMonth() - 1, 1);
@@ -758,13 +1012,15 @@ const renderEvaluationChart = (svg, evaluations) => {
   });
 };
 
-const loadPatientRecord = async (patientId) => {
+let loadedPatientRecordId = null;
+const loadPatientRecord = async (patientId, { preserveView = false } = {}) => {
   if (!doctorRecordView) return;
   try {
     const response = await fetch(`/principal/pacientes/${patientId}/`);
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'No se pudo cargar el expediente.');
     const patient = data.paciente;
+    const selectedTab = doctorRecordView.querySelector('[data-profile-tab][aria-selected="true"]')?.dataset.profileTab;
     const profile = document.getElementById('doctorPatientProfile');
     const profileHeading = document.getElementById('doctorProfileHeading');
     const now = new Date();
@@ -839,20 +1095,30 @@ const loadPatientRecord = async (patientId) => {
         </li>
       `)}
     `;
-    setPatientProfileTab('evaluations');
+    loadedPatientRecordId = String(patient.id);
+    setPatientProfileTab(preserveView && selectedTab ? selectedTab : 'evaluations');
     document.dispatchEvent(new CustomEvent('patient-profile-open', {
       detail: { patientId: String(patient.id), patientName: patient.nombre },
     }));
-    showView('diagnostico');
-    history.replaceState(null, "", '#diagnostico');
-    doctorRecordView.scrollIntoView({
-      behavior: document.documentElement.dataset.motion === 'off' ? 'auto' : 'smooth',
-      block: 'start',
-    });
+    if (!preserveView) {
+      showView('diagnostico');
+      history.replaceState(null, "", '#diagnostico');
+      doctorRecordView.scrollIntoView({
+        behavior: document.documentElement.dataset.motion === 'off' ? 'auto' : 'smooth',
+        block: 'start',
+      });
+    }
+    return true;
   } catch (error) {
     console.error(error);
+    return false;
   }
 };
+window.refreshDoctorPatientRecord = (patientId) => (
+  loadedPatientRecordId === String(patientId)
+    ? loadPatientRecord(patientId, { preserveView: true })
+    : Promise.resolve(false)
+);
 
 const setPatientProfileTab = (tabName) => {
   document.querySelectorAll('[data-profile-tab]').forEach((tab) => {
@@ -937,8 +1203,14 @@ doctorRecordView?.addEventListener('submit', async (event) => {
     date.textContent = data.fecha_display;
     form.elements.fecha.value = data.fecha_local;
     feedback.textContent = 'Cita reagendada correctamente.';
+    window.dispatchEvent(new CustomEvent('calendar-session-date-updated', {
+      detail: { sessionId: data.session_id, sessionDateLocal: data.fecha_local },
+    }));
+    window.refreshDoctorDashboard?.();
+    window.showSuccess('Sesión actualizada', 'La nueva fecha ya aparece en el calendario.');
   } catch (error) {
     feedback.textContent = error.message;
+    window.showAlert('No se pudo reagendar la sesión', error.message);
   } finally {
     submitButton.disabled = false;
   }
@@ -1098,6 +1370,7 @@ if (remindersView) {
           });
           if (await loadPatientReminders()) {
             setReminderFeedback('Se actualizó el estado del recordatorio.');
+            window.showSuccess('Recordatorio actualizado', 'Se guardaron los cambios.');
           }
         } catch (error) {
           activeSwitch.checked = reminder.activo;
@@ -1134,6 +1407,7 @@ if (remindersView) {
               if (editingReminderId === reminder.id) resetReminderForm();
               if (await loadPatientReminders()) {
                 setReminderFeedback('Se eliminó el recordatorio.');
+                window.showSuccess('Recordatorio eliminado', `Se eliminó el recordatorio de las ${reminder.hora}.`);
               }
             } catch (error) {
               deleteButton.disabled = false;
@@ -1215,9 +1489,9 @@ if (remindersView) {
       });
       resetReminderForm();
       if (await loadPatientReminders()) {
-        setReminderFeedback(
-          wasEditing ? 'Se guardaron los cambios.' : 'Se creó el recordatorio.',
-        );
+        const message = wasEditing ? 'Se guardaron los cambios.' : 'Se creó el recordatorio.';
+        setReminderFeedback(message);
+        window.showSuccess(wasEditing ? 'Recordatorio actualizado' : 'Recordatorio creado', message);
       }
     } catch (error) {
       setReminderFormError(error instanceof Error ? error.message : String(error));
@@ -1305,7 +1579,14 @@ const renderHistoryItems = (list, items, kind) => {
     date.textContent = kind === 'completed'
       ? `${item.completed_at} · Completado`
       : `Visto el ${item.viewed_at}`;
-    copy.append(title, date);
+    const postureStatus = document.createElement('span');
+    postureStatus.className = `history-posture-status is-${item.posture_review_status || 'sin_registro'}`;
+    postureStatus.textContent = item.posture_review_status === 'activa'
+      ? 'Revisión de postura activa'
+      : item.posture_review_status === 'inactiva'
+        ? 'Revisión de postura no activa'
+        : 'Estado de postura no registrado';
+    copy.append(title, date, postureStatus);
     row.append(thumbnail, copy);
 
     if (item.replay_url) {
@@ -1405,6 +1686,16 @@ const videoDifficulty = document.getElementById('videoDifficulty');
 const videoBodyZoneFilter = document.getElementById('videoBodyZoneFilter');
 const videosEmpty = document.getElementById('videosEmpty');
 
+const clearVideoSearch = () => {
+  if (!videoSearch) return;
+  videoSearch.type = 'search';
+  videoSearch.value = '';
+  videoSearch.placeholder = 'Buscar ejercicios...';
+  videoSearch.setAttribute('autocomplete', 'off');
+};
+
+clearVideoSearch();
+
 const updateVideoCount = () => {
   const visible = document.querySelectorAll('#videoResults .video-card:not([hidden])').length;
   const videoCount = document.querySelector('.video-count');
@@ -1436,6 +1727,10 @@ if (videoSearch) {
   videoSearch.addEventListener('input', filterVideos);
 }
 filterVideos();
+window.addEventListener('pageshow', () => {
+  clearVideoSearch();
+  filterVideos();
+});
 
 const bindRoutineButtons = () => {
   document.querySelectorAll('.routine-button:not([data-bound])').forEach((button) => {
@@ -1459,9 +1754,12 @@ const bindRoutineButtons = () => {
           button.disabled = false;
           renderProgress();
           await loadHistory();
+          window.showSuccess('Rutina actualizada', data.completed
+            ? 'La rutina se marcó como completada.'
+            : 'La rutina volvió a quedar pendiente.');
         } catch (error) {
           button.disabled = false;
-          showAlert('Error', error.message);
+          window.showAlert('No se pudo actualizar la rutina', error.message);
         }
         return;
       }
@@ -1474,6 +1772,7 @@ const bindRoutineButtons = () => {
       button.nextElementSibling.querySelector('span').style.width = '100%';
       renderProgress();
       window.dispatchEvent(new CustomEvent('routine-completed'));
+      window.showSuccess('Rutina completada', 'Tu progreso se actualizó correctamente.');
     });
   });
 };
@@ -1515,8 +1814,15 @@ if (openVideoSafetyTips && videoSafetyTips) {
 
 function showView(viewName) {
   appViews.forEach((view) => {
-    view.classList.toggle("active", view.dataset.view === viewName);
+    const isActive = view.dataset.view === viewName;
+    view.classList.toggle("active", isActive);
+    view.toggleAttribute("hidden", !isActive);
+    view.setAttribute("aria-hidden", String(!isActive));
   });
+  if (viewName === "videos") {
+    clearVideoSearch();
+    filterVideos();
+  }
   sidebarLinks.forEach((link) => {
     const isActive = link.dataset.nav === viewName;
     link.classList.toggle("active", isActive);
@@ -1547,9 +1853,15 @@ if (sidebarToggle) {
 
 const initialView = window.location.hash.replace("#", "") || document.body.dataset.initialView || "";
 const validViews = Array.from(appViews).map((view) => view.dataset.view);
-if (validViews.includes(initialView)) {
-  showView(initialView);
-}
+const fallbackView = document.body.dataset.initialView || "inicio";
+showView(validViews.includes(initialView) ? initialView : fallbackView);
+
+window.addEventListener("hashchange", () => {
+  const viewName = window.location.hash.replace("#", "");
+  if (validViews.includes(viewName)) {
+    showView(viewName);
+  }
+});
 
 const tutorialOverlay = document.getElementById("tutorialOverlay");
 const tutorialPrompt = document.getElementById("tutorialPrompt");
@@ -1747,7 +2059,20 @@ const tutorialSteps = [
       "Pulsa “Quitar todos” para vaciar la lista de favoritos.",
     ],
   },
-  {
+  ...(document.body.dataset.currentUserRole === "doctor" ? [{
+    view: "historial",
+    icon: "history",
+    title: "Historial profesional",
+    subtitle: "Consulta las acciones clínicas relacionadas con tus pacientes.",
+    boxTitle: "Categorías disponibles:",
+    items: [
+      "Revisa las solicitudes de modificación de diagnóstico.",
+      "Consulta las rutinas asignadas a tus pacientes.",
+      "Consulta el historial de configuraciones de revisión de postura.",
+      "Consulta cuándo asignaste, cambiaste o actualizaste sesiones.",
+      "Cada lista permite desplazarse para consultar más registros.",
+    ],
+  }] : [{
     view: "historial",
     icon: "history",
     title: "Historial - Tu progreso",
@@ -1758,7 +2083,7 @@ const tutorialSteps = [
       "Usa “Anterior” y “Siguiente” para recorrer las páginas del historial.",
       "Pulsa “Volver a ver” para abrir un ejercicio otra vez.",
     ],
-  },
+  }]),
   {
     view: "perfil",
     icon: "user",
@@ -2193,32 +2518,47 @@ const proTourSteps = [
     title: "Quita favoritos",
     description: "“Quitar todos” elimina todos los videos guardados de esta lista.",
   },
-  {
-    view: "historial",
-    selector: ".history-tabs",
-    title: "Historial: cambia de pestaña",
-    description: "“Videos vistos” muestra lo que has reproducido; “Rutinas completadas” muestra los ejercicios que marcaste como realizados.",
-  },
-  {
-    view: "historial",
-    selector: "#completedVideosTab",
-    title: "Consulta las rutinas completadas",
-    description: "Pulsa esta pestaña para ver las rutinas que marcaste como realizadas y el total de ejercicios completados.",
-  },
-  {
-    view: "historial",
-    selector: "[data-history-panel='viewed'] .history-pagination",
-    fallbackSelector: ".history-panel",
-    title: "Recorre las páginas del historial",
-    description: "Usa “Anterior” y “Siguiente” para consultar más videos vistos o rutinas completadas.",
-  },
-  {
-    view: "historial",
-    selector: "#viewedVideosPanel .history-replay-link",
-    fallbackSelector: "#viewedVideosPanel .history-list",
-    title: "Vuelve a reproducir un video",
-    description: "Pulsa “Volver a ver” junto a un elemento del historial para abrir de nuevo ese ejercicio.",
-  },
+  ...(document.body.dataset.currentUserRole === "doctor" ? [
+    {
+      view: "historial",
+      selector: ".history-tabs",
+      title: "Categorías del historial profesional",
+      description: "Cambia entre solicitudes de diagnóstico, rutinas asignadas, videos con revisión de postura y gestión de sesiones.",
+    },
+    {
+      view: "historial",
+      selector: "[data-history-panel='doctor-diagnostics'] [data-history-scroll]",
+      title: "Consulta los registros",
+      description: "Cada categoría muestra hasta diez registros a la vez. Desplázate dentro de la lista para consultar los demás.",
+    },
+  ] : [
+    {
+      view: "historial",
+      selector: ".history-tabs",
+      title: "Historial: cambia de pestaña",
+      description: "“Videos vistos” muestra lo que has reproducido; “Rutinas completadas” muestra los ejercicios que marcaste como realizados.",
+    },
+    {
+      view: "historial",
+      selector: "#completedVideosTab",
+      title: "Consulta las rutinas completadas",
+      description: "Pulsa esta pestaña para ver las rutinas que marcaste como realizadas y el total de ejercicios completados.",
+    },
+    {
+      view: "historial",
+      selector: "[data-history-panel='viewed'] .history-pagination",
+      fallbackSelector: ".history-panel",
+      title: "Recorre las páginas del historial",
+      description: "Usa “Anterior” y “Siguiente” para consultar más videos vistos o rutinas completadas.",
+    },
+    {
+      view: "historial",
+      selector: "#viewedVideosPanel .history-replay-link",
+      fallbackSelector: "#viewedVideosPanel .history-list",
+      title: "Vuelve a reproducir un video",
+      description: "Pulsa “Volver a ver” junto a un elemento del historial para abrir de nuevo ese ejercicio.",
+    },
+  ]),
   {
     view: "perfil",
     selector: "#profileForm .profile-fields",
@@ -2533,7 +2873,6 @@ if (tourResumeParams.get("resume_app_tour") === "1") {
 // ============== FUNCIONALIDAD DE MODALES PERSONALIZADOS ==============
 const alertModal = document.getElementById("alertModal");
 const confirmModal = document.getElementById("confirmModal");
-const successModal = document.getElementById("successModal");
 const alertTitle = document.getElementById("alertTitle");
 const alertMessage = document.getElementById("alertMessage");
 const alertClose = document.getElementById("alertClose");
@@ -2542,20 +2881,15 @@ const confirmTitle = document.getElementById("confirmTitle");
 const confirmMessage = document.getElementById("confirmMessage");
 const confirmCancel = document.getElementById("confirmCancel");
 const confirmOk = document.getElementById("confirmOk");
-const successTitle = document.getElementById("successTitle");
-const successMessage = document.getElementById("successMessage");
+const feedbackToast = document.getElementById("liveFeedbackToast");
+const feedbackToastTitle = feedbackToast?.querySelector(".app-feedback-toast-title");
+const feedbackToastMessage = feedbackToast?.querySelector(".app-feedback-toast-message");
+let feedbackToastTimeout;
 
 let confirmCallback = null;
 
 function showAlert(title, message) {
-  if (!alertTitle || !alertMessage || !alertModal || !alertOk) {
-    console.warn('Modal de alerta no disponible');
-    return;
-  }
-  alertTitle.textContent = title;
-  alertMessage.textContent = message;
-  alertModal.classList.remove("hidden");
-  alertOk.focus();
+  showFeedbackToast(title, message, true);
 }
 
 function closeAlert() {
@@ -2587,19 +2921,116 @@ function closeConfirm(confirmed) {
 }
 
 function showSuccess(title, message) {
-  if (!successTitle || !successMessage || !successModal) {
-    console.warn('Modal de éxito no disponible');
-    return;
-  }
-  successTitle.textContent = title;
-  successMessage.textContent = message;
-  successModal.classList.remove("hidden");
-  
-  setTimeout(() => {
-    successModal.classList.add("hidden");
-  }, 2500);
+  showFeedbackToast(title, message);
 }
 
+function showFeedbackToast(title, message, isError = false) {
+  if (!feedbackToast || !feedbackToastTitle || !feedbackToastMessage) {
+    console.warn("No se encontró el espacio para mostrar la notificación.");
+    return;
+  }
+  window.clearTimeout(feedbackToastTimeout);
+  feedbackToastTitle.textContent = title;
+  feedbackToastMessage.textContent = message;
+  feedbackToast.classList.toggle("is-error", isError);
+  feedbackToast.setAttribute("role", isError ? "alert" : "status");
+  feedbackToast.setAttribute("aria-live", isError ? "assertive" : "polite");
+  feedbackToast.hidden = false;
+  feedbackToastTimeout = window.setTimeout(() => {
+    feedbackToast.hidden = true;
+  }, isError ? 6000 : 4500);
+}
+
+window.showSuccess = showSuccess;
+window.showAlert = showAlert;
+const doctorHistoryRoot = document.querySelector('.professional-history[data-history-refresh-url]');
+window.refreshDoctorHistory = async () => {
+  if (!doctorHistoryRoot) return false;
+  doctorHistoryRoot.setAttribute('aria-busy', 'true');
+  try {
+    const response = await fetch(doctorHistoryRoot.dataset.historyRefreshUrl, {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) {
+      throw new Error(data.error || 'No se pudo actualizar el historial profesional.');
+    }
+
+    const updateList = (name, items, emptyMessage, renderItem) => {
+      const list = doctorHistoryRoot.querySelector(`[data-professional-history-list="${name}"]`);
+      if (!list) return;
+      list.replaceChildren();
+      if (!items.length) {
+        const empty = document.createElement('li');
+        empty.className = 'history-empty';
+        empty.textContent = emptyMessage;
+        list.append(empty);
+        return;
+      }
+      items.forEach((entry) => list.append(renderItem(entry)));
+    };
+    const createItem = (title, status, statusClass, paragraphs) => {
+      const card = document.createElement('li');
+      card.className = 'professional-history-item';
+      const heading = document.createElement('div');
+      heading.className = 'professional-history-heading';
+      const name = document.createElement('strong');
+      name.textContent = title;
+      heading.append(name);
+      if (status) {
+        const badge = document.createElement('span');
+        badge.className = `professional-history-badge${statusClass ? ` is-${statusClass}` : ''}`;
+        badge.textContent = status;
+        heading.append(badge);
+      }
+      card.append(heading);
+      paragraphs.filter(Boolean).forEach((text) => {
+        const paragraph = document.createElement('p');
+        paragraph.textContent = text;
+        card.append(paragraph);
+      });
+      return card;
+    };
+
+    updateList('diagnostics', data.diagnostic_requests, 'Aún no hay solicitudes de modificación.', (entry) => (
+      createItem(entry.patient, entry.status_display, entry.status, [
+        `${entry.created_at} · ${entry.diagnosis_zone || 'Zona no registrada'} · Dolor ${entry.diagnosis_pain}/10`,
+        entry.reason ? `Motivo: ${entry.reason}` : '',
+        entry.response ? `Respuesta: ${entry.response}` : '',
+      ])
+    ));
+    updateList('routines', data.routines, 'Aún no has asignado rutinas.', (entry) => (
+      createItem(entry.title, 'Asignada', '', [
+        `Paciente: ${entry.patient}`,
+        `Asignada el ${entry.assigned_at} · Periodo ${entry.start}–${entry.end}`,
+      ])
+    ));
+    updateList('posture', data.posture, 'Aún no has configurado revisión de postura en videos.', (entry) => (
+      createItem(entry.title, entry.status_display, entry.status, [
+        `Actualizado el ${entry.configured_at} · ${entry.joint} · Lado ${entry.side}`,
+      ])
+    ));
+    updateList('sessions', data.sessions, 'Aún no hay acciones de gestión de sesiones.', (entry) => (
+      createItem(entry.patient, entry.action, '', [
+        `${entry.objective} · ${entry.recorded_at} · Por ${entry.actor}`,
+        entry.old_date || entry.new_date
+          ? `${entry.old_date || 'Sin fecha anterior'} → ${entry.new_date || 'Sin fecha nueva'}`
+          : '',
+        entry.old_state || entry.new_state
+          ? `Estado: ${entry.old_state || '—'} → ${entry.new_state || '—'}`
+          : '',
+      ])
+    ));
+    return true;
+  } catch (error) {
+    console.error('No se pudo actualizar el historial profesional.', error);
+    window.showAlert('No se pudo actualizar el historial', error instanceof Error ? error.message : String(error));
+    return false;
+  } finally {
+    doctorHistoryRoot.removeAttribute('aria-busy');
+  }
+};
 if (alertOk) {
   alertOk.addEventListener("click", closeAlert);
 }
@@ -2959,6 +3390,15 @@ const saveAppearancePreference = async (preference, value) => {
   if (!response.ok || !data.success) {
     throw new Error(data.error || 'No se pudo guardar la preferencia.');
   }
+  const preferenceLabels = {
+    modo_oscuro: 'El tema de color se guardó.',
+    tamano_letra: 'El tamaño de letra se guardó.',
+    desactivar_animaciones: 'La preferencia de animaciones se guardó.',
+    zona_horaria: 'La zona horaria se guardó.',
+    recordatorios_activos: 'La preferencia de recordatorios se guardó.',
+    resumen_semanal_activo: 'La preferencia del resumen semanal se guardó.',
+  };
+  window.showSuccess('Preferencia actualizada', preferenceLabels[preference] || 'Los cambios se guardaron.');
 };
 
 if (darkModeSwitch) {
@@ -3147,7 +3587,12 @@ if (profileForm && saveButton) {
       }
       showProfileSuccess("Cambios del perfil guardados correctamente.");
       if (data.email && data.email.toLowerCase() !== currentUser) {
-        setTimeout(() => window.location.reload(), 2600);
+        document.body.dataset.currentUser = data.email;
+        try {
+          sessionStorage.setItem('nexorev_current_user', data.email.toLowerCase());
+        } catch {
+          window.showAlert('Perfil actualizado', 'Los cambios se guardaron, pero no se pudo actualizar el correo guardado en esta pestaña.');
+        }
       }
     } catch (error) {
       showAlert("Error", "Error al guardar los cambios: " + error);

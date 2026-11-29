@@ -153,6 +153,63 @@ class Sesion(models.Model):
         super().save(*args, **kwargs)
 
 
+class RegistroGestionSesion(models.Model):
+    ACCION_ASIGNADA = 'asignada'
+    ACCION_FECHA_CAMBIADA = 'fecha_cambiada'
+    ACCION_ESTADO_CAMBIADO = 'estado_cambiado'
+    ACCION_CHOICES = [
+        (ACCION_ASIGNADA, 'Sesión asignada'),
+        (ACCION_FECHA_CAMBIADA, 'Fecha modificada'),
+        (ACCION_ESTADO_CAMBIADO, 'Estado modificado'),
+    ]
+
+    doctor = models.ForeignKey(
+        'crear_cuenta.Usuario',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='registros_gestion_sesion',
+        limit_choices_to={'role': 'doctor'},
+    )
+    realizado_por = models.ForeignKey(
+        'crear_cuenta.Usuario',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='acciones_gestion_sesion',
+    )
+    paciente = models.ForeignKey(
+        Paciente,
+        on_delete=models.CASCADE,
+        related_name='historial_gestion_sesiones',
+    )
+    sesion = models.ForeignKey(
+        Sesion,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='registros_gestion',
+    )
+    objetivo = models.CharField('objetivo de sesión', max_length=255)
+    accion = models.CharField('acción', max_length=20, choices=ACCION_CHOICES)
+    fecha_anterior = models.DateTimeField('fecha anterior', null=True, blank=True)
+    fecha_nueva = models.DateTimeField('fecha nueva', null=True, blank=True)
+    estado_anterior = models.CharField('estado anterior', max_length=15, blank=True)
+    estado_nuevo = models.CharField('estado nuevo', max_length=15, blank=True)
+    registrada_en = models.DateTimeField('registrada el', auto_now_add=True)
+
+    class Meta:
+        ordering = ['-registrada_en', '-pk']
+        verbose_name = 'Registro de gestión de sesión'
+        verbose_name_plural = 'Registros de gestión de sesiones'
+        indexes = [
+            models.Index(fields=['doctor', '-registrada_en']),
+        ]
+
+    def __str__(self):
+        return f'{self.paciente.nombre} — {self.get_accion_display()}'
+
+
 class SolicitudReagendamiento(models.Model):
     ESTADO_PENDIENTE = 'pendiente'
     ESTADO_APROBADA = 'aprobada'
@@ -458,6 +515,60 @@ class Diagnostico(models.Model):
         return f"Diagnóstico {self.id} - Dolor: {self.nivel_dolor}"
 
 
+class SolicitudModificacionDiagnostico(models.Model):
+    ESTADO_PENDIENTE = 'pendiente'
+    ESTADO_APROBADA = 'aprobada'
+    ESTADO_RECHAZADA = 'rechazada'
+    ESTADO_COMPLETADA = 'completada'
+    ESTADO_CHOICES = [
+        (ESTADO_PENDIENTE, 'Pendiente'),
+        (ESTADO_APROBADA, 'Aprobada'),
+        (ESTADO_RECHAZADA, 'Rechazada'),
+        (ESTADO_COMPLETADA, 'Completada'),
+    ]
+
+    diagnostico = models.ForeignKey(
+        Diagnostico,
+        on_delete=models.CASCADE,
+        related_name='solicitudes_modificacion',
+    )
+    paciente = models.ForeignKey(
+        Paciente,
+        on_delete=models.CASCADE,
+        related_name='solicitudes_modificacion_diagnostico',
+    )
+    solicitante = models.ForeignKey(
+        'crear_cuenta.Usuario',
+        on_delete=models.CASCADE,
+        related_name='solicitudes_modificacion_diagnostico',
+    )
+    motivo = models.TextField('motivo', blank=True)
+    estado = models.CharField(
+        'estado',
+        max_length=12,
+        choices=ESTADO_CHOICES,
+        default=ESTADO_PENDIENTE,
+    )
+    respuesta_medico = models.TextField('respuesta del médico', blank=True)
+    creada_en = models.DateTimeField('creada el', auto_now_add=True)
+    actualizada_en = models.DateTimeField('actualizada el', auto_now=True)
+    revisada_por = models.ForeignKey(
+        'crear_cuenta.Usuario',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='solicitudes_modificacion_diagnostico_revisadas',
+    )
+
+    class Meta:
+        ordering = ['-creada_en', '-pk']
+        verbose_name = 'Solicitud de modificación de diagnóstico'
+        verbose_name_plural = 'Solicitudes de modificación de diagnóstico'
+
+    def __str__(self):
+        return f'{self.paciente.nombre} — {self.get_estado_display()}'
+
+
 class Video(models.Model):
     title = models.CharField('título', max_length=150)
     description = models.TextField('descripción', blank=True)
@@ -484,6 +595,11 @@ class VideoView(models.Model):
     completed = models.BooleanField('rutina completada', default=False)
     completed_at = models.DateTimeField('fecha de finalización', null=True, blank=True)
     viewed_at = models.DateTimeField('fecha de visualización', auto_now_add=True)
+    posture_review_enabled = models.BooleanField(
+        'revisión de postura habilitada al ver',
+        null=True,
+        blank=True,
+    )
     rutina_asignada = models.ForeignKey(
         RutinaAsignada,
         on_delete=models.SET_NULL,

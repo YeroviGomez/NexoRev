@@ -207,10 +207,29 @@ html.dark-mode .video-detail-page .video-player-frame,
 body.dark-mode .video-detail-page .video-player-frame,
 html.dark-mode .video-detail-page .routine-completion,
 body.dark-mode .video-detail-page .routine-completion,
+html.dark-mode .video-detail-page .posture-review-panel,
+body.dark-mode .video-detail-page .posture-review-panel,
+html.dark-mode .video-detail-page .posture-camera-frame,
+body.dark-mode .video-detail-page .posture-camera-frame,
+html.dark-mode .video-detail-page .posture-config-form select,
+body.dark-mode .video-detail-page .posture-config-form select,
+html.dark-mode .video-detail-page .posture-config-form input,
+body.dark-mode .video-detail-page .posture-config-form input,
 html.dark-mode .video-detail-page .motivation-modal-card,
 body.dark-mode .video-detail-page .motivation-modal-card {
   background: #111827;
   border-color: #334155;
+}
+html.dark-mode .video-detail-page .posture-review-panel h2,
+body.dark-mode .video-detail-page .posture-review-panel h2,
+html.dark-mode .video-detail-page .posture-review-status,
+body.dark-mode .video-detail-page .posture-review-status {
+  color: #f8fafc;
+}
+html.dark-mode .video-detail-page .posture-review-notice,
+body.dark-mode .video-detail-page .posture-review-notice {
+  border-color: #fbbf24;
+  color: #fde68a;
 }
 html.dark-mode .security-critical, body.dark-mode .security-critical { color: #fbbf24; }
 html.dark-mode .security-check input, body.dark-mode .security-check input,

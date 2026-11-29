@@ -51,6 +51,8 @@ class TwoFactorLoginTests(TestCase):
 		)
 		self.assertEqual(mail.outbox[1].to, [self.usuario.email])
 		self.assertIn('Se inició sesión en tu cuenta de Nexo ReV', mail.outbox[1].body)
+		self.assertIn('sesion-no-reconocida/', mail.outbox[1].body)
+		self.assertIn('válido por 30 minutos', mail.outbox[1].body)
 
 		principal_response = self.client.get(reverse('principal'))
 		self.assertEqual(principal_response.status_code, 200)

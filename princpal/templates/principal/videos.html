@@ -7,65 +7,67 @@
     <button class="section-guide-trigger" type="button" data-tutorial-view="videos">Guía de uso</button>
   </header>
 
-  <section class="video-upload-panel" aria-labelledby="videoUploadTitle">
-    <form class="video-upload-form" action="{% url 'upload_video' %}" method="post" enctype="multipart/form-data">
-      {% csrf_token %}
-      <strong class="video-upload-heading" id="videoUploadTitle">Cargar video local</strong>
-      <div class="video-upload-field">
-        <label for="videoTitle">Título del video</label>
-        <input id="videoTitle" name="title" type="text" maxlength="150" required>
-      </div>
-      <div class="video-upload-field">
-        <label for="videoCategory">Parte del cuerpo</label>
-        <select id="videoCategory" name="category" required>
-          <option value="" selected disabled>Selecciona una zona</option>
-          {% for value, label in video_upload_zone_options %}
-            <option value="{{ value }}">{{ label }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="video-upload-field">
-        <label for="videoLevel">Dificultad</label>
-        <select id="videoLevel" name="level" required>
-          <option value="Principiante">Principiante</option>
-          <option value="Intermedio">Intermedio</option>
-          <option value="Avanzado">Avanzado</option>
-        </select>
-      </div>
-      <div class="video-upload-field video-upload-description">
-        <label for="videoDescription">Descripción del ejercicio</label>
-        <textarea id="videoDescription" name="description" rows="3" maxlength="1000" placeholder="Describe brevemente el ejercicio..."></textarea>
-      </div>
-      <div class="video-upload-actions">
-        <div class="video-picker-row">
-          <label class="video-file-picker" for="videoFile">Elegir video</label>
-          <label class="thumbnail-file-picker" for="videoThumbnail">Elegir miniatura</label>
+  {% if usuario and usuario.role == 'doctor' %}
+    <section class="video-upload-panel" aria-labelledby="videoUploadTitle">
+      <form class="video-upload-form" action="{% url 'upload_video' %}" method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+        <strong class="video-upload-heading" id="videoUploadTitle">Cargar video local</strong>
+        <div class="video-upload-field">
+          <label for="videoTitle">Título del video</label>
+          <input id="videoTitle" name="title" type="text" maxlength="150" required>
         </div>
-        <input id="videoFile" name="file" type="file" accept="video/mp4,video/webm,video/ogg,.mp4,.webm,.ogg,.ogv" required>
-        <input id="videoThumbnail" name="thumbnail" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp">
-        <span class="video-file-name">Ningún video seleccionado</span>
-        <span class="thumbnail-file-name">Miniatura opcional</span>
-        <div class="video-upload-previews">
-          <div class="upload-preview-box" hidden>
-            <div class="upload-preview-heading">
-              <span>Vista previa del video</span>
-              <button class="remove-upload-file" type="button" aria-label="Quitar video seleccionado">×</button>
-            </div>
-            <video class="video-upload-preview" controls playsinline></video>
-          </div>
-          <div class="upload-preview-box" hidden>
-            <div class="upload-preview-heading">
-              <span>Vista previa de la miniatura</span>
-              <button class="remove-upload-file" type="button" aria-label="Quitar miniatura seleccionada">×</button>
-            </div>
-            <img class="thumbnail-upload-preview" alt="Vista previa de la miniatura seleccionada">
-          </div>
+        <div class="video-upload-field">
+          <label for="videoCategory">Parte del cuerpo</label>
+          <select id="videoCategory" name="category" required>
+            <option value="" selected disabled>Selecciona una zona</option>
+            {% for value, label in video_upload_zone_options %}
+              <option value="{{ value }}">{{ label }}</option>
+            {% endfor %}
+          </select>
         </div>
-        <button type="submit">Subir video</button>
-      </div>
-      <span class="video-upload-message" role="status" aria-live="polite"></span>
-    </form>
-  </section>
+        <div class="video-upload-field">
+          <label for="videoLevel">Dificultad</label>
+          <select id="videoLevel" name="level" required>
+            <option value="Principiante">Principiante</option>
+            <option value="Intermedio">Intermedio</option>
+            <option value="Avanzado">Avanzado</option>
+          </select>
+        </div>
+        <div class="video-upload-field video-upload-description">
+          <label for="videoDescription">Descripción del ejercicio</label>
+          <textarea id="videoDescription" name="description" rows="3" maxlength="1000" placeholder="Describe brevemente el ejercicio..."></textarea>
+        </div>
+        <div class="video-upload-actions">
+          <div class="video-picker-row">
+            <label class="video-file-picker" for="videoFile">Elegir video</label>
+            <label class="thumbnail-file-picker" for="videoThumbnail">Elegir miniatura</label>
+          </div>
+          <input id="videoFile" name="file" type="file" accept="video/mp4,video/webm,video/ogg,.mp4,.webm,.ogg,.ogv" required>
+          <input id="videoThumbnail" name="thumbnail" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp">
+          <span class="video-file-name">Ningún video seleccionado</span>
+          <span class="thumbnail-file-name">Miniatura opcional</span>
+          <div class="video-upload-previews">
+            <div class="upload-preview-box" hidden>
+              <div class="upload-preview-heading">
+                <span>Vista previa del video</span>
+                <button class="remove-upload-file" type="button" aria-label="Quitar video seleccionado">×</button>
+              </div>
+              <video class="video-upload-preview" controls playsinline></video>
+            </div>
+            <div class="upload-preview-box" hidden>
+              <div class="upload-preview-heading">
+                <span>Vista previa de la miniatura</span>
+                <button class="remove-upload-file" type="button" aria-label="Quitar miniatura seleccionada">×</button>
+              </div>
+              <img class="thumbnail-upload-preview" alt="Vista previa de la miniatura seleccionada">
+            </div>
+          </div>
+          <button type="submit">Subir video</button>
+        </div>
+        <span class="video-upload-message" role="status" aria-live="polite"></span>
+      </form>
+    </section>
+  {% endif %}
 
   <div class="video-toolbar">
     <label class="search-box" for="videoSearch">
@@ -73,7 +75,17 @@
         <circle cx="11" cy="11" r="7" />
         <path d="m16 16 4 4" />
       </svg>
-      <input id="videoSearch" type="search" placeholder="Buscar ejercicios...">
+      <input
+        id="videoSearch"
+        type="search"
+        placeholder="Buscar ejercicios..."
+        aria-label="Buscar ejercicios"
+        autocomplete="off"
+        data-1p-ignore
+        data-lpignore="true"
+        autocapitalize="off"
+        spellcheck="false"
+      >
     </label>
 
     <div class="filter-row" aria-label="Filtros de videos">
@@ -188,6 +200,7 @@
   });
   removeVideoButton?.addEventListener('click', () => {
     videoFile.value = '';
+    if (videoPreview.src.startsWith('blob:')) URL.revokeObjectURL(videoPreview.src);
     videoPreview.removeAttribute('src');
     videoPreview.load();
     videoFileName.textContent = 'Ningún video seleccionado';
@@ -195,12 +208,16 @@
   });
   removeThumbnailButton?.addEventListener('click', () => {
     videoThumbnail.value = '';
+    if (thumbnailPreview.src.startsWith('blob:')) URL.revokeObjectURL(thumbnailPreview.src);
     thumbnailPreview.removeAttribute('src');
     thumbnailFileName.textContent = 'Miniatura opcional';
     thumbnailPreviewBox.hidden = true;
   });
   uploadForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
+    const submitButton = uploadForm.querySelector('[type="submit"]');
+    submitButton.disabled = true;
+    submitButton.setAttribute('aria-busy', 'true');
     uploadMessage.textContent = 'Cargando video...';
     try {
       const response = await fetch(uploadForm.action, {
@@ -210,9 +227,40 @@
       });
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo cargar el video.');
-      window.location.reload();
+      uploadForm.reset();
+      removeVideoButton?.click();
+      removeThumbnailButton?.click();
+      const currentResults = document.getElementById('videoResults');
+      const refreshUrl = currentResults?.dataset.refreshUrl;
+      if (!currentResults || !refreshUrl) throw new Error('El video se guardó, pero no se pudo actualizar la biblioteca.');
+      const cardResponse = await fetch(`${refreshUrl}?video_id=${encodeURIComponent(data.catalog_video_id)}`, {
+          headers: { 'HX-Request': 'true' },
+          cache: 'no-store',
+        });
+      if (!cardResponse.ok) throw new Error('El video se guardó, pero no se pudo actualizar la biblioteca.');
+      const html = await cardResponse.text();
+      const refreshedCard = new DOMParser()
+        .parseFromString(html, 'text/html')
+        .querySelector('.video-card');
+      if (!refreshedCard) throw new Error('El video se guardó, pero la respuesta de la biblioteca no es válida.');
+      const videoGrid = currentResults.querySelector('.video-grid');
+      const alreadyListed = [...currentResults.querySelectorAll('.routine-button[data-video-id]')]
+        .some((button) => button.dataset.videoId === data.catalog_video_id);
+      if (!alreadyListed) {
+        videoGrid?.prepend(refreshedCard);
+        currentResults.dispatchEvent(new CustomEvent('htmx:afterSwap', {
+          bubbles: true,
+          detail: { target: currentResults },
+        }));
+      }
+      uploadMessage.textContent = 'Video cargado y biblioteca actualizada.';
+      window.showSuccess?.('Video cargado', 'Se agregó a la biblioteca sin recargar la página.');
     } catch (error) {
-      uploadMessage.textContent = error.message;
+      uploadMessage.textContent = error instanceof Error ? error.message : String(error);
+      window.showAlert?.('No se pudo actualizar la biblioteca', uploadMessage.textContent);
+    } finally {
+      submitButton.disabled = false;
+      submitButton.removeAttribute('aria-busy');
     }
   });
 </script>

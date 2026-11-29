@@ -18,7 +18,7 @@
       }, { once: true });
     })();
   </script>
-  <link rel="stylesheet" href="{% static 'estilo.css' %}?v=16">
+  <link rel="stylesheet" href="{% static 'estilo.css' %}?v=19">
   {% if video.is_local %}<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/plyr@3.7.8/dist/plyr.css">{% endif %}
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
   {% if video.hls_url %}<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>{% endif %}
@@ -39,6 +39,7 @@
       <span class="category detail-category">{{ video.category }}</span>
     </header>
 
+    <div class="video-review-layout" id="videoReviewLayout">
     <section class="video-player-frame" aria-label="Reproductor de {{ video.title }}">
       {% if video.is_local %}
         <video id="videoPlayer" controls controlsList="nodownload" preload="metadata" playsinline aria-label="{{ video.title }}">
@@ -51,6 +52,96 @@
         <iframe src="{{ video.embed_url }}&origin={{ request.scheme }}%3A%2F%2F{{ request.get_host }}" title="{{ video.title }}" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
       {% endif %}
     </section>
+    {% if usuario and usuario.role == 'paciente' %}
+      <section class="posture-review-panel" data-video-id="{{ video_id }}" data-config-url="{% url 'notif_configuracion_postura' video_id %}" data-csrf-token="{{ csrf_token }}" data-login-url="{% url 'login' %}" aria-labelledby="postureReviewTitle">
+        <div id="postureCameraStage" class="posture-camera-stage" hidden>
+          <div id="postureCameraFrame" class="posture-camera-frame">
+            <video id="postureCameraVideo" autoplay muted playsinline aria-label="Vista espejada de tu cámara"></video>
+            <canvas id="postureCameraCanvas" aria-hidden="true"></canvas>
+          </div>
+          <button id="postureCameraStop" class="posture-camera-stop" type="button">Detener</button>
+        </div>
+        <h2 id="postureReviewTitle">Revisar mi postura con la cámara</h2>
+        <button id="postureReviewButton" class="posture-review-button" type="button" aria-describedby="postureReviewNotice">
+          Revisar mi postura
+        </button>
+        <div id="postureConfigSummary" class="posture-config-summary" hidden>
+          <h3>Configuración indicada por tu profesional</h3>
+          <dl>
+            <div><dt>Posición de cámara</dt><dd data-config-item="posicion_camara"></dd></div>
+            <div><dt>Articulación</dt><dd data-config-item="articulacion"></dd></div>
+            <div><dt>Lado</dt><dd data-config-item="lado"></dd></div>
+            <div><dt>Rango de ángulo</dt><dd data-config-item="angulo"></dd></div>
+          </dl>
+        </div>
+        <p id="postureReviewStatus" class="posture-review-status" role="status" aria-live="polite"></p>
+        <p id="postureReviewNotice" class="posture-review-notice">Esta función es orientativa y no sustituye a tu fisioterapeuta.</p>
+        <dialog id="postureSetupDialog" class="posture-setup-dialog" aria-labelledby="postureSetupTitle">
+          <article class="posture-setup-card">
+            <button id="postureSetupClose" class="motivation-close" type="button" aria-label="Cerrar aviso">&times;</button>
+            <span class="video-detail-kicker">Antes de revisar tu postura</span>
+            <h2 id="postureSetupTitle">Prepara el ejercicio</h2>
+            <p>Se recomienda primero ver el video completo y leer las indicaciones del ejercicio. Después, colócate según las instrucciones y procede a realizarlo frente a la cámara.</p>
+            <div class="posture-setup-config">
+              <h3>Configuración indicada por tu profesional</h3>
+              <dl>
+                <div><dt>Posición de cámara</dt><dd data-setup-config="posicion_camara"></dd></div>
+                <div><dt>Articulación</dt><dd data-setup-config="articulacion"></dd></div>
+                <div><dt>Lado</dt><dd data-setup-config="lado"></dd></div>
+                <div><dt>Rango de ángulo</dt><dd data-setup-config="angulo"></dd></div>
+              </dl>
+            </div>
+            <footer class="posture-setup-actions">
+              <button id="postureSetupCancel" class="tutorial-nav-btn" type="button">Ahora no</button>
+              <button id="postureSetupContinue" class="tutorial-next-btn" type="button">Entendido, continuar</button>
+            </footer>
+          </article>
+        </dialog>
+      </section>
+    {% endif %}
+    </div>
+    {% if usuario and usuario.role == 'doctor' and usuario.is_active %}
+      <section class="posture-review-panel posture-config-panel" data-config-url="{% url 'notif_configuracion_postura' video_id %}" data-csrf-token="{{ csrf_token }}" aria-labelledby="postureConfigTitle">
+        <h2 id="postureConfigTitle">Configuración de revisión de postura</h2>
+        <p>Configura este ejercicio para que tus pacientes puedan usar la cámara. El prototipo muestra el esqueleto, pero todavía no compara los ángulos.</p>
+        <form id="postureConfigForm" class="posture-config-form">
+          <label>
+            Posición de cámara
+            <select name="posicion_camara" required>
+              <option value="frente">Frente</option>
+              <option value="perfil">Perfil</option>
+            </select>
+          </label>
+          <label>
+            Articulación
+            <select name="articulacion" required>
+              <option value="rodilla">Rodilla</option>
+              <option value="cadera">Cadera</option>
+              <option value="codo">Codo</option>
+              <option value="hombro">Hombro</option>
+            </select>
+          </label>
+          <label>
+            Lado
+            <select name="lado" required>
+              <option value="izquierdo">Izquierdo</option>
+              <option value="derecho">Derecho</option>
+              <option value="ambos">Ambos</option>
+            </select>
+          </label>
+          <label>
+            Ángulo mínimo (grados)
+            <input name="angulo_min" type="number" min="0" max="180" step="1" required>
+          </label>
+          <label>
+            Ángulo máximo (grados)
+            <input name="angulo_max" type="number" min="0" max="180" step="1" required>
+          </label>
+          <button class="posture-review-button" type="submit">Guardar y habilitar para pacientes</button>
+        </form>
+        <p id="postureConfigStatus" class="posture-review-status" role="status" aria-live="polite"></p>
+      </section>
+    {% endif %}
     <section class="routine-completion" aria-live="polite">
       <div>
         <span class="video-detail-kicker">Tu progreso</span>
@@ -518,7 +609,8 @@
       } catch (error) {
         completeButton.disabled = false;
         completeButton.classList.remove('is-loading');
-        alert(error.message);
+        videoLoadError.textContent = error.message;
+        videoLoadError.hidden = false;
       }
     });
     motivationClose.addEventListener('click', closeMotivation);
@@ -551,6 +643,12 @@
     window.addEventListener('resize', updateCarousel);
     updateCarousel();
   </script>
+  {% if usuario and usuario.role == 'paciente' %}
+    <script type="module" src="{% static 'princpal/js/postura.js' %}?v=3"></script>
+  {% endif %}
+  {% if usuario and usuario.role == 'doctor' and usuario.is_active %}
+    <script type="module" src="{% static 'princpal/js/posture-config.js' %}?v=2"></script>
+  {% endif %}
   {% include "principal/scroll_to_top.html" %}
 </body>
 </html>

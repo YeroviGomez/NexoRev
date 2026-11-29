@@ -614,10 +614,29 @@
       });
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo actualizar la solicitud.');
-      window.location.reload();
+      window.dispatchEvent(new CustomEvent('calendar-reschedule-updated', {
+        detail: {
+          requestId: data.request_id || button.dataset.requestId,
+          status: data.status,
+          statusDisplay: data.status_display,
+          alternativeDate: data.alternative_date,
+          sessionDateLocal: data.session_date_local,
+          sessionDateDisplay: data.session_date_display,
+        },
+      }));
+      window.showSuccess(
+        button.dataset.requestAction === 'proponer' ? 'Fecha propuesta' : 'Solicitud revisada',
+        button.dataset.requestAction === 'proponer'
+          ? 'El paciente verá la nueva propuesta cuando consulte su cuenta.'
+          : data.status_display,
+      );
+      if (!await refreshDashboardData()) {
+        window.showAlert('Solicitud actualizada', 'El tablero no pudo actualizarse todavía.');
+      }
+      await window.refreshDoctorPatientRecord?.(data.patient_id);
     } catch (error) {
       button.disabled = false;
-      window.alert(error instanceof Error ? error.message : String(error));
+      window.showAlert('No se pudo actualizar la solicitud', error instanceof Error ? error.message : String(error));
     }
   });
 
@@ -823,7 +842,7 @@
       return;
     }
     if (!dayCheckboxes.some((checkbox) => checkbox.checked)) {
-      window.alert('Selecciona al menos un día de la semana.');
+      window.showAlert('Falta seleccionar los días', 'Selecciona al menos un día de la semana.');
       return;
     }
     updateScheduleSummary();
@@ -852,15 +871,22 @@
       });
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo asignar la rutina.');
-      window.alert(data.message);
+      const assignedPatientId = routineForm.elements.namedItem('patient_id').value;
       routineForm.reset();
       routineTemplateSelect.dispatchEvent(new Event('change'));
       updateScheduleSummary();
       updateRoutineAction();
+      window.showSuccess('Rutina asignada', data.message);
+      await window.refreshDoctorHistory?.();
+      if (!await refreshDashboardData()) {
+        window.showAlert('Rutina asignada', 'La rutina se guardó, pero el tablero no pudo actualizarse todavía.');
+      }
+      await window.refreshDoctorPatientRecord?.(assignedPatientId);
     } catch (error) {
       assignmentMessage.textContent = error instanceof Error ? error.message : String(error);
       assignmentMessage.classList.add('is-error');
       assignmentMessage.hidden = false;
+      window.showAlert('No se pudo asignar la rutina', assignmentMessage.textContent);
     }
   });
 
@@ -925,6 +951,84 @@
     updateSelectOptions();
     render();
   };
+
+  let refreshAgain = false;
+  const refreshDashboardData = async () => {
+    if (refreshing) {
+      refreshAgain = true;
+      return true;
+    }
+    refreshing = true;
+    let updated = false;
+    try {
+      const response = await fetch(root.dataset.refreshUrl, {
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+      });
+      if (!response.ok) throw new Error(`No se pudo actualizar el dashboard (${response.status}).`);
+      const data = await response.json();
+      if (!Array.isArray(data.patients)) throw new Error('La respuesta de datos del dashboard no es válida.');
+      if (Array.isArray(data.pending_reschedule_requests)) {
+        rescheduleRequests = data.pending_reschedule_requests;
+      }
+      updatePatients(data.patients);
+      updated = true;
+    } catch (error) {
+      console.error('Error al actualizar los datos clínicos del dashboard.', error);
+    } finally {
+      refreshing = false;
+      if (refreshAgain) {
+        refreshAgain = false;
+        window.setTimeout(refreshDashboardData, 0);
+      }
+    }
+    return updated;
+  };
+  window.refreshDoctorDashboard = refreshDashboardData;
+
+  ['evaluationForm', 'goalForm', 'sessionForm'].forEach((formId) => {
+    const form = byId(formId);
+    if (!form) return;
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!form.reportValidity()) return;
+      const submit = form.querySelector('[type="submit"]');
+      const patientSelect = form.elements.namedItem('patient_id');
+      if (!patientSelect?.value) {
+        patientSelect?.setCustomValidity('Selecciona un paciente asignado.');
+        patientSelect?.reportValidity();
+        return;
+      }
+      submit.disabled = true;
+      try {
+        const response = await fetch(form.action, {
+          method: 'POST',
+          headers: { Accept: 'application/json' },
+          body: new FormData(form),
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+          throw new Error(data.error || 'No se pudo guardar la información.');
+        }
+        const patientId = patientSelect.value;
+        form.reset();
+        patientSelect.value = patientId;
+        patientSelect.dispatchEvent(new Event('change'));
+        if (formId === 'sessionForm' && data.session) {
+          window.dispatchEvent(new CustomEvent('calendar-session-created', { detail: data.session }));
+        }
+        window.showSuccess('Cambios guardados', data.message);
+        if (!await refreshDashboardData()) {
+          window.showAlert('Cambios guardados', 'El tablero no pudo actualizarse. Intenta cambiar de sección o vuelve a intentarlo.');
+        }
+        await window.refreshDoctorPatientRecord?.(patientId);
+      } catch (error) {
+        window.showAlert('No se pudo guardar', error instanceof Error ? error.message : String(error));
+      } finally {
+        submit.disabled = false;
+      }
+    });
+  });
 
   if (painAlertsRoot) {
     const painAlertRows = byId('painAlertRows');
@@ -1164,7 +1268,9 @@
         if (!data) return;
         const refreshed = await loadPainAlerts({ page: painAlertPage, showLoading: false });
         if (refreshed) {
-          setPainAlertMessage(action === 'vista' ? 'Alerta marcada como vista.' : 'Alerta marcada como atendida.');
+          const message = action === 'vista' ? 'Alerta marcada como vista.' : 'Alerta marcada como atendida.';
+          setPainAlertMessage(message);
+          window.showSuccess('Alerta actualizada', message);
         }
       } catch (error) {
         setPainAlertMessage(
@@ -1407,26 +1513,8 @@
   updateScheduleSummary();
   render();
 
-  window.setInterval(async () => {
+  window.setInterval(() => {
     if (refreshPainAlerts) refreshPainAlerts({ showLoading: false });
-    if (refreshing) return;
-    refreshing = true;
-    try {
-      const response = await fetch(root.dataset.refreshUrl, {
-        headers: { Accept: 'application/json' },
-        cache: 'no-store',
-      });
-      if (!response.ok) throw new Error(`No se pudo actualizar el dashboard (${response.status}).`);
-      const data = await response.json();
-      if (!Array.isArray(data.patients)) throw new Error('La respuesta de datos del dashboard no es válida.');
-      if (Array.isArray(data.pending_reschedule_requests)) {
-        rescheduleRequests = data.pending_reschedule_requests;
-      }
-      updatePatients(data.patients);
-    } catch (error) {
-      console.error('Error al actualizar los datos clínicos del dashboard.', error);
-    } finally {
-      refreshing = false;
-    }
+    refreshDashboardData();
   }, 60000);
 })();

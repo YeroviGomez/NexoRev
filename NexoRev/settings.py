@@ -31,6 +31,8 @@ ALLOWED_HOSTS = []
 # Application definition
 
 INSTALLED_APPS = [
+    'daphne',
+    'channels',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -42,6 +44,7 @@ INSTALLED_APPS = [
     'princpal',
     'ajustes',
     'notificaciones',
+    'mensajeria',
 ]
 
 MIDDLEWARE = [
@@ -73,6 +76,32 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = 'NexoRev.wsgi.application'
+ASGI_APPLICATION = 'NexoRev.asgi.application'
+
+CHANNEL_LAYER_BACKEND = os.environ.get(
+    'CHANNEL_LAYER_BACKEND',
+    'memory' if DEBUG else 'redis',
+).lower()
+if CHANNEL_LAYER_BACKEND == 'memory':
+    CHANNEL_LAYERS = {
+        'default': {
+            'BACKEND': 'channels.layers.InMemoryChannelLayer',
+        },
+    }
+elif CHANNEL_LAYER_BACKEND == 'redis':
+    CHANNEL_LAYERS = {
+        'default': {
+            'BACKEND': 'channels_redis.core.RedisChannelLayer',
+            'CONFIG': {
+                'hosts': [
+                    (
+                        os.environ.get('REDIS_HOST', '127.0.0.1'),
+                        int(os.environ.get('REDIS_PORT', '6379')),
+                    ),
+                ],
+            },
+        },
+    }
 
 
 # Database

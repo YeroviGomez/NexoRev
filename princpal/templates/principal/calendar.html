@@ -67,7 +67,7 @@
       </header>
       <div class="reschedule-history-list" id="patientRescheduleRequestHistory">
         {% for request in patient_reschedule_requests %}
-          <article class="reschedule-history-card is-{{ request.status }}">
+          <article class="reschedule-history-card is-{{ request.status }}" data-reschedule-request-id="{{ request.id }}">
             <div class="reschedule-history-card-heading">
               <div>
                 <h3>{{ request.session }}</h3>

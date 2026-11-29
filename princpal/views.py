@@ -46,19 +46,29 @@ from .models import (
     ObjetivoTerapeutico,
     Paciente,
     PlantillaRutina,
+    RegistroGestionSesion,
     RutinaAsignada,
     Sesion,
     SolicitudReagendamiento,
+    SolicitudModificacionDiagnostico,
     Video,
     VideoView,
 )
 
 from crear_cuenta.models import SECURITY_QUESTION_CHOICES, SecurityQuestion, Usuario
+from notificaciones.models import ConfiguracionPostura, HistorialConfiguracionPostura
 from notificaciones.services import crear_alerta_dolor, enviar_correo_alerta
 
 VIDEO_PAGE_SIZE = 8
 
 logger = logging.getLogger(__name__)
+
+
+def request_prefers_json(request):
+    return (
+        'application/json' in request.headers.get('Accept', '')
+        or request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+    )
 
 
 def get_page_number(value):
@@ -68,15 +78,34 @@ def get_page_number(value):
         return 1
 
 
-def build_video_history_page(queryset, videos_by_id, date_field, page_number):
+def build_video_history_page(queryset, videos_by_id, date_field, page_number, user_email):
     page_number = get_page_number(page_number)
     total = queryset.count()
     page_count = max((total + VIDEO_PAGE_SIZE - 1) // VIDEO_PAGE_SIZE, 1)
     page_number = min(page_number, page_count)
     start = (page_number - 1) * VIDEO_PAGE_SIZE
     items = []
+    page_items = list(queryset[start:start + VIDEO_PAGE_SIZE])
+    video_ids = [item['video_id'] for item in page_items]
+    latest_views = VideoView.objects.filter(
+        user_email=user_email,
+        video_id__in=video_ids,
+    )
+    if date_field == 'completed_at':
+        latest_views = latest_views.filter(completed=True, completed_at__isnull=False).order_by(
+            '-completed_at', '-pk',
+        )
+    else:
+        latest_views = latest_views.order_by('-viewed_at', '-pk')
+    posture_status_by_video = {}
+    for view in latest_views:
+        posture_status_by_video.setdefault(view.video_id, (
+            'activa' if view.posture_review_enabled is True
+            else 'inactiva' if view.posture_review_enabled is False
+            else 'sin_registro'
+        ))
 
-    for item in queryset[start:start + VIDEO_PAGE_SIZE]:
+    for item in page_items:
         video_index, video = videos_by_id[item['video_id']]
         items.append({
             'title': video['title'],
@@ -84,6 +113,7 @@ def build_video_history_page(queryset, videos_by_id, date_field, page_number):
             'preview_image': video.get('preview_image', ''),
             date_field: item['last_activity'],
             'catalog_index': video_index,
+            'posture_review_status': posture_status_by_video.get(item['video_id'], 'sin_registro'),
         })
 
     return {
@@ -319,6 +349,7 @@ def recent_video_history(videos, email, page_number=1):
         videos_by_id,
         'viewed_at',
         page_number,
+        email,
     )
 
 
@@ -337,6 +368,7 @@ def completed_video_history(videos_by_id, email, page_number=1):
         videos_by_id,
         'completed_at',
         page_number,
+        email,
     )
 
 
@@ -478,6 +510,94 @@ def doctor_dashboard_data(doctor):
             'routineFeedback': routine_feedback_by_patient[patient.pk],
         })
     return data
+
+
+def diagnostic_modification_request_payloads(doctor):
+    requests = SolicitudModificacionDiagnostico.objects.filter(
+        paciente__doctor=doctor,
+    ).select_related('paciente', 'solicitante', 'revisada_por', 'diagnostico').order_by('-creada_en', '-pk')
+    return [
+        {
+            'id': item.pk,
+            'patient_id': item.paciente_id,
+            'patient': item.paciente.nombre,
+            'diagnosis_zone': item.diagnostico.zona_afectada,
+            'diagnosis_pain': item.diagnostico.nivel_dolor,
+            'status': item.estado,
+            'status_display': item.get_estado_display(),
+            'reason': item.motivo,
+            'response': item.respuesta_medico,
+            'created_at': timezone.localtime(item.creada_en).strftime('%d/%m/%Y %H:%M'),
+        }
+        for item in requests
+    ]
+
+
+def patient_diagnostic_modification_payload(paciente):
+    if not paciente:
+        return None
+    diagnostico = Diagnostico.objects.filter(usuario=paciente.usuario).first()
+    if not diagnostico:
+        return None
+    solicitud = SolicitudModificacionDiagnostico.objects.filter(
+        diagnostico=diagnostico,
+        solicitante=paciente.usuario,
+    ).order_by('-creada_en', '-pk').first()
+    if not solicitud:
+        return {'status': 'sin_solicitud', 'status_display': 'Sin solicitud', 'response': ''}
+    return {
+        'id': solicitud.pk,
+        'status': solicitud.estado,
+        'status_display': solicitud.get_estado_display(),
+        'reason': solicitud.motivo,
+        'response': solicitud.respuesta_medico,
+    }
+
+
+def posture_configuration_history_payload(doctor, videos):
+    video_titles = {video['video_id']: video['title'] for video in videos}
+    configurations = HistorialConfiguracionPostura.objects.filter(
+        doctor=doctor,
+    ).order_by('-registrada_en', '-pk')
+    return [
+        {
+            'video_id': item.video_id,
+            'title': video_titles.get(item.video_id, item.video_id),
+            'status': item.estado,
+            'status_display': item.get_estado_display(),
+            'configured_at': timezone.localtime(item.registrada_en).strftime('%d/%m/%Y %H:%M'),
+            'joint': dict(ConfiguracionPostura.ARTICULACION_CHOICES).get(item.articulacion, '—'),
+            'side': dict(ConfiguracionPostura.LADO_CHOICES).get(item.lado, '—'),
+        }
+        for item in configurations
+    ]
+
+
+def session_management_history_payload(doctor):
+    records = RegistroGestionSesion.objects.filter(
+        doctor=doctor,
+    ).select_related('paciente', 'realizado_por').order_by('-registrada_en', '-pk')
+    session_states = dict(Sesion.ESTADO_CHOICES)
+    return [
+        {
+            'patient': item.paciente.nombre,
+            'objective': item.objetivo,
+            'action': item.get_accion_display(),
+            'actor': item.realizado_por.nombre if item.realizado_por else 'Usuario',
+            'recorded_at': timezone.localtime(item.registrada_en).strftime('%d/%m/%Y %H:%M'),
+            'old_date': (
+                timezone.localtime(item.fecha_anterior).strftime('%d/%m/%Y %H:%M')
+                if item.fecha_anterior else ''
+            ),
+            'new_date': (
+                timezone.localtime(item.fecha_nueva).strftime('%d/%m/%Y %H:%M')
+                if item.fecha_nueva else ''
+            ),
+            'old_state': session_states.get(item.estado_anterior, item.estado_anterior),
+            'new_state': session_states.get(item.estado_nuevo, item.estado_nuevo),
+        }
+        for item in records
+    ]
 
 
 def reschedule_request_payloads(doctor):
@@ -1191,17 +1311,24 @@ def principal_view(request):
         instance=diagnostico,
         initial=diagnostic_initial,
     )
+    active_diagnostic_request = None
+    if usuario.is_paciente and diagnostico:
+        active_diagnostic_request = SolicitudModificacionDiagnostico.objects.filter(
+            diagnostico=diagnostico,
+            solicitante=usuario,
+            estado=SolicitudModificacionDiagnostico.ESTADO_APROBADA,
+        ).order_by('-actualizada_en', '-pk').first()
 
     if request.method == "POST":
         if not usuario.is_paciente:
             return HttpResponseForbidden('Solo los pacientes pueden enviar este formulario.')
 
         if request.POST.get('action') == 'delete_diagnostico':
-            if diagnostico:
-                diagnostico.delete()
-                messages.success(request, 'Se eliminaron las respuestas del diagnóstico.')
-            else:
-                messages.info(request, 'No hay respuestas guardadas para eliminar.')
+            messages.error(request, 'Las respuestas del diagnóstico no pueden eliminarse. Solicita una modificación al profesional.')
+            return redirect('/principal/#diagnostico')
+
+        if diagnostico and not active_diagnostic_request:
+            messages.error(request, 'El diagnóstico ya está registrado. Debes solicitar una modificación y esperar la aprobación del profesional.')
             return redirect('/principal/#diagnostico')
 
         if form.is_valid():
@@ -1212,6 +1339,9 @@ def principal_view(request):
                     nivel_dolor=diagnostico_guardado.nivel_dolor,
                 )
                 refresh_patient_progress(paciente)
+            if active_diagnostic_request:
+                active_diagnostic_request.estado = SolicitudModificacionDiagnostico.ESTADO_COMPLETADA
+                active_diagnostic_request.save(update_fields=['estado', 'actualizada_en'])
             if diagnostico:
                 messages.success(request, "Formulario actualizado correctamente.")
             else:
@@ -1289,6 +1419,20 @@ def principal_view(request):
     videos = []
     videos.extend(load_videos())
     videos = add_video_zone_filter_keys(videos)
+    if usuario.is_doctor:
+        doctor_diagnostic_requests = diagnostic_modification_request_payloads(usuario)
+        doctor_routine_history = list(
+            RutinaAsignada.objects.filter(
+                paciente__doctor=usuario,
+            ).select_related('paciente', 'plantilla').order_by('-asignada_en', '-pk')
+        )
+        doctor_posture_history = posture_configuration_history_payload(usuario, videos)
+        doctor_session_history = session_management_history_payload(usuario)
+    else:
+        doctor_diagnostic_requests = []
+        doctor_routine_history = []
+        doctor_posture_history = []
+        doctor_session_history = []
     recommendation_zone = (
         diagnostico.zona_afectada if diagnostico and diagnostico.zona_afectada
         else paciente.zona_afectada if paciente and usuario.is_paciente else ''
@@ -1329,6 +1473,17 @@ def principal_view(request):
         'dashboard_patients': dashboard_patients,
         'pending_reschedule_requests': (
             reschedule_request_payloads(usuario) if usuario.is_doctor else []
+        ),
+        'diagnostic_modification_requests': (
+            doctor_diagnostic_requests
+        ),
+        'doctor_diagnostic_requests': doctor_diagnostic_requests,
+        'doctor_routine_history': doctor_routine_history,
+        'doctor_posture_history': doctor_posture_history,
+        'doctor_session_history': doctor_session_history,
+        'patient_diagnostic_modification_request': (
+            patient_diagnostic_modification_payload(paciente)
+            if usuario.is_paciente else None
         ),
         'patient_reschedule_requests': (
             patient_reschedule_request_payloads(paciente)
@@ -1589,11 +1744,22 @@ def reschedule_session_view(request, paciente_id, sesion_id):
     if conflicto:
         return JsonResponse({'success': False, 'error': conflicto}, status=409)
 
+    fecha_anterior = sesion.fecha
     sesion.fecha = form.cleaned_data['fecha']
     sesion.save(update_fields=['fecha'])
+    if fecha_anterior != sesion.fecha:
+        record_session_management(
+            sesion,
+            doctor=doctor,
+            actor=doctor,
+            action=RegistroGestionSesion.ACCION_FECHA_CAMBIADA,
+            old_date=fecha_anterior,
+            new_date=sesion.fecha,
+        )
     fecha_local = timezone.localtime(sesion.fecha)
     return JsonResponse({
         'success': True,
+        'session_id': sesion.pk,
         'fecha': fecha_local.isoformat(),
         'fecha_local': fecha_local.strftime('%Y-%m-%dT%H:%M'),
         'fecha_display': fecha_local.strftime('%d/%m/%Y %H:%M'),
@@ -1725,6 +1891,7 @@ def create_reschedule_request(request, sesion_id):
 
     return JsonResponse({
         'success': True,
+        'session_id': sesion.pk,
         'request': {
             'id': solicitud.pk,
             'status': solicitud.estado,
@@ -1736,6 +1903,100 @@ def create_reschedule_request(request, sesion_id):
             'response': '',
         },
     }, status=201)
+
+
+@require_login
+@require_POST
+@transaction.atomic
+def create_diagnostic_modification_request(request):
+    usuario = Usuario.objects.filter(
+        email=request.session.get('current_user', ''),
+        role=Usuario.ROLE_PACIENTE,
+        is_active=True,
+    ).first()
+    if not usuario:
+        return JsonResponse({'success': False, 'error': 'Solo los pacientes pueden solicitar modificaciones.'}, status=403)
+
+    diagnostico = Diagnostico.objects.select_for_update().filter(usuario=usuario).first()
+    paciente = Paciente.objects.filter(usuario=usuario).first()
+    if not diagnostico or not paciente:
+        return JsonResponse({'success': False, 'error': 'Primero debes guardar tu diagnóstico inicial.'}, status=400)
+
+    bloqueo = SolicitudModificacionDiagnostico.objects.filter(
+        diagnostico=diagnostico,
+        solicitante=usuario,
+        estado__in=[
+            SolicitudModificacionDiagnostico.ESTADO_PENDIENTE,
+            SolicitudModificacionDiagnostico.ESTADO_APROBADA,
+        ],
+    ).exists()
+    if bloqueo:
+        return JsonResponse({'success': False, 'error': 'Ya existe una solicitud pendiente o aprobada.'}, status=409)
+
+    motivo = request.POST.get('motivo', '').strip()
+    if len(motivo) > 2000:
+        return JsonResponse({'success': False, 'error': 'El motivo no puede superar 2000 caracteres.'}, status=400)
+
+    solicitud = SolicitudModificacionDiagnostico.objects.create(
+        diagnostico=diagnostico,
+        paciente=paciente,
+        solicitante=usuario,
+        motivo=motivo,
+    )
+    return JsonResponse({
+        'success': True,
+        'request': {
+            'id': solicitud.pk,
+            'status': solicitud.estado,
+            'status_display': solicitud.get_estado_display(),
+            'reason': solicitud.motivo,
+            'response': '',
+        },
+    }, status=201)
+
+
+@require_login
+@require_POST
+@transaction.atomic
+def review_diagnostic_modification_request(request, solicitud_id):
+    doctor = Usuario.objects.filter(
+        email=request.session.get('current_user', ''),
+        role=Usuario.ROLE_DOCTOR,
+        is_active=True,
+    ).first()
+    if not doctor:
+        return JsonResponse({'success': False, 'error': 'Solo los profesionales pueden revisar esta solicitud.'}, status=403)
+
+    solicitud = get_object_or_404(
+        SolicitudModificacionDiagnostico.objects.select_for_update().select_related(
+            'paciente', 'diagnostico', 'solicitante',
+        ),
+        pk=solicitud_id,
+        paciente__doctor=doctor,
+    )
+    if solicitud.estado != SolicitudModificacionDiagnostico.ESTADO_PENDIENTE:
+        return JsonResponse({'success': False, 'error': 'La solicitud ya fue resuelta.'}, status=409)
+
+    accion = request.POST.get('accion', '')
+    if accion not in {'aprobar', 'rechazar'}:
+        return JsonResponse({'success': False, 'error': 'Selecciona aprobar o rechazar.'}, status=400)
+    respuesta = request.POST.get('respuesta', '').strip()
+    if len(respuesta) > 1000:
+        return JsonResponse({'success': False, 'error': 'La respuesta no puede superar 1000 caracteres.'}, status=400)
+
+    solicitud.estado = (
+        SolicitudModificacionDiagnostico.ESTADO_APROBADA
+        if accion == 'aprobar'
+        else SolicitudModificacionDiagnostico.ESTADO_RECHAZADA
+    )
+    solicitud.respuesta_medico = respuesta
+    solicitud.revisada_por = doctor
+    solicitud.save(update_fields=['estado', 'respuesta_medico', 'revisada_por', 'actualizada_en'])
+    return JsonResponse({
+        'success': True,
+        'status': solicitud.estado,
+        'status_display': solicitud.get_estado_display(),
+    })
 
 
 @require_login
@@ -1793,8 +2054,18 @@ def review_reschedule_request(request, solicitud_id):
             )
             if conflicto:
                 return JsonResponse({'success': False, 'error': conflicto}, status=409)
+            fecha_anterior = sesion.fecha
             sesion.fecha = fecha_aprobada
             sesion.save(update_fields=['fecha'])
+            if fecha_anterior != sesion.fecha:
+                record_session_management(
+                    sesion,
+                    doctor=doctor,
+                    actor=doctor,
+                    action=RegistroGestionSesion.ACCION_FECHA_CAMBIADA,
+                    old_date=fecha_anterior,
+                    new_date=sesion.fecha,
+                )
             solicitud.estado = SolicitudReagendamiento.ESTADO_APROBADA
         else:
             solicitud.estado = SolicitudReagendamiento.ESTADO_RECHAZADA
@@ -1807,12 +2078,17 @@ def review_reschedule_request(request, solicitud_id):
     notify_reschedule_patient(solicitud)
     return JsonResponse({
         'success': True,
+        'request_id': solicitud.pk,
+        'session_id': solicitud.sesion_id,
+        'patient_id': solicitud.sesion.paciente_id,
         'status': solicitud.estado,
         'status_display': solicitud.get_estado_display(),
         'alternative_date': (
             timezone.localtime(solicitud.fecha_alternativa).strftime('%d/%m/%Y %H:%M')
             if solicitud.fecha_alternativa else ''
         ),
+        'session_date_local': timezone.localtime(solicitud.sesion.fecha).strftime('%Y-%m-%dT%H:%M'),
+        'session_date_display': timezone.localtime(solicitud.sesion.fecha).strftime('%d/%m/%Y %H:%M'),
     })
 
 
@@ -1863,8 +2139,18 @@ def respond_to_reschedule_proposal(request, solicitud_id):
         )
         if conflicto:
             return JsonResponse({'success': False, 'error': conflicto}, status=409)
+        fecha_anterior = sesion.fecha
         sesion.fecha = solicitud.fecha_alternativa
         sesion.save(update_fields=['fecha'])
+        if fecha_anterior != sesion.fecha:
+            record_session_management(
+                sesion,
+                doctor=sesion.paciente.doctor,
+                actor=usuario,
+                action=RegistroGestionSesion.ACCION_FECHA_CAMBIADA,
+                old_date=fecha_anterior,
+                new_date=sesion.fecha,
+            )
         solicitud.estado = SolicitudReagendamiento.ESTADO_APROBADA
     elif accion == 'rechazar':
         solicitud.estado = SolicitudReagendamiento.ESTADO_RECHAZADA
@@ -1873,8 +2159,12 @@ def respond_to_reschedule_proposal(request, solicitud_id):
     solicitud.save(update_fields=['estado', 'actualizada_en'])
     return JsonResponse({
         'success': True,
+        'request_id': solicitud.pk,
+        'session_id': solicitud.sesion_id,
         'status': solicitud.estado,
         'status_display': solicitud.get_estado_display(),
+        'session_date_local': timezone.localtime(solicitud.sesion.fecha).strftime('%Y-%m-%dT%H:%M'),
+        'session_date_display': timezone.localtime(solicitud.sesion.fecha).strftime('%d/%m/%Y %H:%M'),
     })
 
 
@@ -1894,6 +2184,39 @@ def doctor_dashboard_data_api(request):
     })
 
 
+@require_login
+@require_GET
+def doctor_history_data_api(request):
+    doctor = Usuario.objects.filter(
+        email=request.session.get('current_user', ''),
+        role=Usuario.ROLE_DOCTOR,
+        is_active=True,
+    ).first()
+    if not doctor:
+        return JsonResponse({'success': False, 'error': 'Solo un profesional activo puede consultar este historial.'}, status=403)
+
+    videos = add_video_zone_filter_keys(load_videos())
+    routines = RutinaAsignada.objects.filter(
+        paciente__doctor=doctor,
+    ).select_related('paciente').order_by('-asignada_en', '-pk')
+    return JsonResponse({
+        'success': True,
+        'diagnostic_requests': diagnostic_modification_request_payloads(doctor),
+        'routines': [
+            {
+                'title': item.titulo,
+                'patient': item.paciente.nombre,
+                'assigned_at': timezone.localtime(item.asignada_en).strftime('%d/%m/%Y %H:%M'),
+                'start': item.fecha_inicio.strftime('%d/%m/%Y'),
+                'end': item.fecha_fin.strftime('%d/%m/%Y'),
+            }
+            for item in routines
+        ],
+        'posture': posture_configuration_history_payload(doctor, videos),
+        'sessions': session_management_history_payload(doctor),
+    })
+
+
 def dashboard_patient_for_doctor(request, paciente_id):
     doctor = Usuario.objects.filter(
         email=request.session.get('current_user', ''),
@@ -1910,6 +2233,8 @@ def dashboard_patient_for_doctor(request, paciente_id):
 def register_clinical_evaluation(request, paciente_id):
     paciente = dashboard_patient_for_doctor(request, paciente_id)
     if not paciente:
+        if request_prefers_json(request):
+            return JsonResponse({'success': False, 'error': 'Solo el especialista asignado puede registrar evaluaciones.'}, status=403)
         return HttpResponseForbidden('Solo el especialista asignado puede registrar evaluaciones.')
 
     form = EvaluacionClinicaForm(request.POST)
@@ -1918,11 +2243,17 @@ def register_clinical_evaluation(request, paciente_id):
         evaluation.paciente = paciente
         evaluation.save()
         refresh_patient_progress(paciente)
-        messages.success(request, f'Evaluación clínica de {paciente.nombre} registrada.')
+        message = f'Evaluación clínica de {paciente.nombre} registrada.'
+        if request_prefers_json(request):
+            return JsonResponse({'success': True, 'message': message})
+        messages.success(request, message)
     else:
-        messages.error(request, 'No se pudo registrar la evaluación: ' + ' '.join(
+        message = 'No se pudo registrar la evaluación: ' + ' '.join(
             error for errors in form.errors.values() for error in errors
-        ))
+        )
+        if request_prefers_json(request):
+            return JsonResponse({'success': False, 'error': message}, status=400)
+        messages.error(request, message)
     return redirect('/principal/#dashboard')
 
 
@@ -1931,6 +2262,8 @@ def register_clinical_evaluation(request, paciente_id):
 def add_therapeutic_goal(request, paciente_id):
     paciente = dashboard_patient_for_doctor(request, paciente_id)
     if not paciente:
+        if request_prefers_json(request):
+            return JsonResponse({'success': False, 'error': 'Solo el especialista asignado puede registrar objetivos.'}, status=403)
         return HttpResponseForbidden('Solo el especialista asignado puede registrar objetivos.')
 
     form = ObjetivoTerapeuticoForm(request.POST)
@@ -1939,11 +2272,17 @@ def add_therapeutic_goal(request, paciente_id):
         goal.paciente = paciente
         goal.save()
         refresh_patient_progress(paciente)
-        messages.success(request, f'Objetivo terapéutico añadido para {paciente.nombre}.')
+        message = f'Objetivo terapéutico añadido para {paciente.nombre}.'
+        if request_prefers_json(request):
+            return JsonResponse({'success': True, 'message': message})
+        messages.success(request, message)
     else:
-        messages.error(request, 'No se pudo añadir el objetivo: ' + ' '.join(
+        message = 'No se pudo añadir el objetivo: ' + ' '.join(
             error for errors in form.errors.values() for error in errors
-        ))
+        )
+        if request_prefers_json(request):
+            return JsonResponse({'success': False, 'error': message}, status=400)
+        messages.error(request, message)
     return redirect('/principal/#dashboard')
 
 
@@ -1953,6 +2292,8 @@ def add_therapeutic_goal(request, paciente_id):
 def schedule_session(request, paciente_id):
     paciente = dashboard_patient_for_doctor(request, paciente_id)
     if not paciente:
+        if request_prefers_json(request):
+            return JsonResponse({'success': False, 'error': 'Solo el especialista asignado puede agendar sesiones.'}, status=403)
         return HttpResponseForbidden('Solo el especialista asignado puede agendar sesiones.')
 
     form = ScheduleSessionForm(request.POST, paciente=paciente)
@@ -1966,16 +2307,76 @@ def schedule_session(request, paciente_id):
             session.duracion_minutos,
         )
         if conflicto:
-            messages.error(request, 'No se pudo agendar la sesión: ' + conflicto)
+            message = 'No se pudo agendar la sesión: ' + conflicto
+            if request_prefers_json(request):
+                return JsonResponse({'success': False, 'error': message}, status=409)
+            messages.error(request, message)
             return redirect('/principal/#dashboard')
         session.save()
+        record_session_management(
+            session,
+            doctor=paciente.doctor,
+            actor=paciente.doctor,
+            action=RegistroGestionSesion.ACCION_ASIGNADA,
+            new_date=session.fecha,
+        )
         refresh_patient_progress(paciente)
-        messages.success(request, f'Sesión agendada para {paciente.nombre}.')
+        message = f'Sesión agendada para {paciente.nombre}.'
+        if request_prefers_json(request):
+            local_date = timezone.localtime(session.fecha)
+            return JsonResponse({
+                'success': True,
+                'message': message,
+                'session': {
+                    'id': session.pk,
+                    'date': local_date.date().isoformat(),
+                    'time': local_date.strftime('%H:%M'),
+                    'objective': session.objetivo,
+                    'patient': paciente.nombre,
+                    'status': session.estado,
+                    'status_display': session.get_estado_display(),
+                    'duration': session.duracion_minutos,
+                    'location': session.enlace_ubicacion,
+                    'note': session.nota_objetivo,
+                    'request': None,
+                },
+            })
+        messages.success(request, message)
     else:
-        messages.error(request, 'No se pudo agendar la sesión: ' + ' '.join(
+        message = 'No se pudo agendar la sesión: ' + ' '.join(
             error for errors in form.errors.values() for error in errors
-        ))
+        )
+        if request_prefers_json(request):
+            return JsonResponse({'success': False, 'error': message}, status=400)
+        messages.error(request, message)
+    if request_prefers_json(request):
+        return JsonResponse({'success': True, 'message': f'Sesión agendada para {paciente.nombre}.'})
     return redirect('/principal/#dashboard')
+
+
+def record_session_management(
+    session,
+    *,
+    doctor,
+    actor,
+    action,
+    old_date=None,
+    new_date=None,
+    old_state='',
+    new_state='',
+):
+    RegistroGestionSesion.objects.create(
+        doctor=doctor,
+        realizado_por=actor,
+        paciente=session.paciente,
+        sesion=session,
+        objetivo=session.objetivo,
+        accion=action,
+        fecha_anterior=old_date,
+        fecha_nueva=new_date,
+        estado_anterior=old_state,
+        estado_nuevo=new_state,
+    )
 
 
 @require_login
@@ -2009,11 +2410,20 @@ def complete_session(request, sesion_id):
     if new_status in {Sesion.ESTADO_COMPLETADA, Sesion.ESTADO_NO_ASISTIO} and session.fecha > timezone.now():
         return HttpResponseForbidden('No se puede registrar este estado antes de la fecha de la sesión.')
 
+    old_status = session.estado
     session.estado = new_status
     session.realizada = new_status == Sesion.ESTADO_COMPLETADA
     session.activo = new_status != Sesion.ESTADO_CANCELADA
     session.realizada_en = timezone.now() if session.realizada else None
     session.save(update_fields=['estado', 'realizada', 'activo', 'realizada_en'])
+    record_session_management(
+        session,
+        doctor=doctor,
+        actor=doctor,
+        action=RegistroGestionSesion.ACCION_ESTADO_CAMBIADO,
+        old_state=old_status,
+        new_state=new_status,
+    )
     refresh_patient_progress(session.paciente)
     status_label = session.get_estado_display().lower()
     messages.success(request, f'Sesión de {session.paciente.nombre} actualizada: {status_label}.')
@@ -2144,6 +2554,13 @@ def diagnostico_view(request, pk=None):
         diagnostico = Diagnostico.objects.filter(usuario=usuario).first()
 
     paciente = Paciente.objects.filter(usuario=usuario).first()
+    can_modify = False
+    if diagnostico:
+        can_modify = SolicitudModificacionDiagnostico.objects.filter(
+            diagnostico=diagnostico,
+            solicitante=usuario,
+            estado=SolicitudModificacionDiagnostico.ESTADO_APROBADA,
+        ).exists()
     form = DiagnosticoForm(
         request.POST or None,
         instance=diagnostico,
@@ -2155,8 +2572,20 @@ def diagnostico_view(request, pk=None):
         },
     )
     if request.method == "POST":
+        if diagnostico and not can_modify:
+            messages.error(request, 'El diagnóstico no puede modificarse sin aprobación del profesional.')
+            return redirect("/principal/#diagnostico")
         if form.is_valid():
-            form.save(usuario=usuario)
+            guardado = form.save(usuario=usuario)
+            if diagnostico and can_modify:
+                SolicitudModificacionDiagnostico.objects.filter(
+                    diagnostico=diagnostico,
+                    solicitante=usuario,
+                    estado=SolicitudModificacionDiagnostico.ESTADO_APROBADA,
+                ).update(
+                    estado=SolicitudModificacionDiagnostico.ESTADO_COMPLETADA,
+                    actualizada_en=timezone.now(),
+                )
             messages.success(request, "Formulario enviado correctamente.")
             return redirect("/principal/#diagnostico")
         messages.error(request, "Por favor, complete todos los campos obligatorios.")
@@ -2172,6 +2601,14 @@ def videos_page_view(request):
     videos = add_video_zone_filter_keys(load_videos())
     recommendation_zone = patient_recommendation_zone(request.session.get('current_user', ''))
     videos, _ = prioritize_recommended_videos(videos, recommendation_zone)
+    requested_video_id = request.GET.get('video_id')
+    if requested_video_id:
+        videos = [video for video in videos if video['video_id'] == requested_video_id]
+        return render(request, 'principal/partials/video_results.html', {
+            'videos': videos,
+            'videos_has_next': False,
+            'videos_next_page': 1,
+        })
     page_number = max(int(request.GET.get('page', 1)), 1)
     start = (page_number - 1) * VIDEO_PAGE_SIZE
     end = start + VIDEO_PAGE_SIZE
@@ -2291,10 +2728,15 @@ def video_detail_view(request, video_index):
         completed_today = completed_today or bool(
             assigned_routine_occurrence and assigned_routine_occurrence.completada_en
         )
+    posture_review_enabled = ConfiguracionPostura.objects.filter(
+        video_id=video['video_id'],
+        estado=ConfiguracionPostura.ESTADO_HABILITADO,
+    ).exists()
     VideoView.objects.create(
         user_email=request.session.get('current_user', ''),
         video_id=video['video_id'],
         category=video['category'],
+        posture_review_enabled=posture_review_enabled,
     )
     recommendations = []
     recommendation_ids = set()
@@ -2307,6 +2749,7 @@ def video_detail_view(request, video_index):
         recommendations.append({**item, 'catalog_index': index})
     return render(request, 'principal/video_detail.html', {
         'video': video,
+        'video_id': video['video_id'],
         'recommendations': recommendations,
         'current_user_email': request.session.get('current_user', ''),
         'usuario': usuario,
@@ -2324,6 +2767,10 @@ def complete_video_view(request, video_index):
 
     video = videos[video_index]
     email = request.session.get('current_user', '')
+    posture_review_enabled = ConfiguracionPostura.objects.filter(
+        video_id=video['video_id'],
+        estado=ConfiguracionPostura.ESTADO_HABILITADO,
+    ).exists()
     completed_today = VideoView.objects.filter(
         user_email=email, video_id=video['video_id'], completed=True,
         completed_at__date=timezone.localdate(),
@@ -2367,6 +2814,7 @@ def complete_video_view(request, video_index):
             user_email=email, video_id=video['video_id'],
             category=video['category'], completed=True, completed_at=completed_at,
             rutina_asignada=assigned_routine,
+            posture_review_enabled=posture_review_enabled,
         )
 
     if assigned_routine:
@@ -2602,6 +3050,17 @@ def reset_profile_photo(request):
 @require_login
 @require_POST
 def upload_video_view(request):
+    doctor = Usuario.objects.filter(
+        email=request.session.get('current_user', ''),
+        is_active=True,
+        role=Usuario.ROLE_DOCTOR,
+    ).first()
+    if not doctor:
+        return JsonResponse(
+            {'success': False, 'error': 'Solo los médicos activos pueden subir videos.'},
+            status=403,
+        )
+
     form = VideoUploadForm(request.POST, request.FILES)
     if not form.is_valid():
         error = form.errors.get('file', ['Revisa los datos del video.'])[0]
@@ -2614,5 +3073,6 @@ def upload_video_view(request):
     return JsonResponse({
         'success': True,
         'video_id': video.pk,
+        'catalog_video_id': f'local-{video.pk}',
         'adaptive_streaming': bool(hls_manifest),
     })

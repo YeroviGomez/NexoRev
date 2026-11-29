@@ -1,17 +1,55 @@
 /* Punto de entrada de estilos de la aplicación principal. */
 @import url("base.css?v=3");
 @import url("layout.css?v=2");
-@import url("home.css?v=11");
-@import url("videos.css?v=11");
-@import url("historial.css?v=4");
+@import url("home.css?v=12");
+@import url("videos.css?v=16");
+@import url("historial.css?v=5");
 @import url("perfil.css?v=9");
-@import url("diagnostico.css?v=5");
+@import url("diagnostico.css?v=6");
 @import url("seguridad.css");
 @import url("tutorial.css?v=3");
 @import url("responsive.css");
-@import url("dark-mode.css?v=15");
+@import url("dark-mode.css?v=18");
 @import url("calendario.css?v=7");
-@import url("dashboard.css?v=8");
+@import url("dashboard.css?v=10");
 @import url("preguntas-seguridad.css?v=1");
 @import url("mi-progreso.css?v=3");
 @import url("recordatorios.css?v=1");
+
+.app-feedback-toast {
+  position: fixed;
+  z-index: 1200;
+  right: max(1rem, env(safe-area-inset-right));
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  display: grid;
+  gap: 0.25rem;
+  width: min(28rem, calc(100vw - 2rem));
+  padding: 1rem 1.15rem;
+  border: 1px solid #a7f3d0;
+  border-radius: 0.9rem;
+  background: #ecfdf5;
+  color: #065f46;
+  box-shadow: 0 12px 32px rgb(15 23 42 / 18%);
+}
+
+.app-feedback-toast[hidden] {
+  display: none;
+}
+
+.app-feedback-toast.is-error {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.dark-mode .app-feedback-toast {
+  border-color: #166534;
+  background: #052e25;
+  color: #d1fae5;
+}
+
+.dark-mode .app-feedback-toast.is-error {
+  border-color: #7f1d1d;
+  background: #450a0a;
+  color: #fee2e2;
+}

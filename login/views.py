@@ -68,14 +68,28 @@ def log_verification_code(label, email, code):
     logger.warning(message)
 
 
-def send_login_notification(usuario):
+def build_login_session_revocation_url(request, usuario):
+    session_key = request.session.session_key
+    token = signing.dumps(
+        {'session_key': session_key, 'email': usuario.email},
+        salt=LOGIN_SESSION_REVOCATION_SALT,
+        compress=True,
+    )
+    return request.build_absolute_uri(
+        reverse('revoke_login_session', args=[token])
+    )
+
+
+def send_login_notification(usuario, revocation_url):
     send_mail(
         'Nuevo inicio de sesión - Nexo ReV',
         (
             f'Hola {usuario.nombre},\n\n'
             'Se inició sesión en tu cuenta de Nexo ReV.\n\n'
-            'Si no reconoces esta actividad, te recomendamos cambiar tu '
-            'contraseña y contactar al equipo de soporte.\n\n'
+            'Si no reconoces esta actividad, puedes terminar esa sesión desde '
+            'este enlace personal y temporal (válido por 30 minutos):\n'
+            f'{revocation_url}\n\n'
+            'Si reconoces la actividad, no necesitas hacer nada.\n\n'
             'Saludos,\n'
             'El equipo de Nexo ReV'
         ),
@@ -85,16 +99,7 @@ def send_login_notification(usuario):
     )
 
 
-def log_login_session_notification(request, usuario):
-    session_key = request.session.session_key
-    token = signing.dumps(
-        {'session_key': session_key, 'email': usuario.email},
-        salt=LOGIN_SESSION_REVOCATION_SALT,
-        compress=True,
-    )
-    revocation_url = request.build_absolute_uri(
-        reverse('revoke_login_session', args=[token])
-    )
+def log_login_session_notification(request, usuario, revocation_url):
     timestamp = timezone.localtime(timezone.now()).strftime('%Y-%m-%d %H:%M:%S %Z')
     message = (
         f'[Nuevo inicio de sesión] usuario: {usuario.email}; '
@@ -211,15 +216,18 @@ def verify_2fa_view(request):
         request.session['show_initial_guide'] = True
         if usuario:
             request.session.save()
+            revocation_url = None
             try:
-                log_login_session_notification(request, usuario)
+                revocation_url = build_login_session_revocation_url(request, usuario)
+                log_login_session_notification(request, usuario, revocation_url)
             except Exception:
                 logger.exception(
                     'No se pudo registrar la notificación de inicio de sesión a %s',
                     email,
                 )
             try:
-                send_login_notification(usuario)
+                if revocation_url:
+                    send_login_notification(usuario, revocation_url)
             except Exception:
                 logger.exception(
                     'No se pudo enviar la notificación de inicio de sesión a %s',

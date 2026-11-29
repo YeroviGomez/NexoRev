@@ -1,5 +1,6 @@
 import base64
 from io import BytesIO
+from pathlib import Path
 import tempfile
 from datetime import timedelta
 from unittest.mock import patch
@@ -11,7 +12,11 @@ from django.utils import timezone
 from PIL import Image
 
 from crear_cuenta.models import Usuario
-from notificaciones.models import AlertaDolor
+from notificaciones.models import (
+	AlertaDolor,
+	ConfiguracionPostura,
+	HistorialConfiguracionPostura,
+)
 from .models import (
 	Diagnostico,
 	EjercicioPlantillaRutina,
@@ -21,9 +26,12 @@ from .models import (
 	ObjetivoTerapeutico,
 	Paciente,
 	PlantillaRutina,
+	RegistroGestionSesion,
 	RutinaAsignada,
 	Sesion,
 	SolicitudReagendamiento,
+	SolicitudModificacionDiagnostico,
+	Video,
 	VideoView,
 )
 
@@ -94,23 +102,23 @@ class DiagnosticFormTests(TestCase):
 		self.assertContains(home_response, 'Tus respuestas se guardaron correctamente.')
 		self.assertContains(home_response, 'data-initial-view="inicio"')
 
-	def test_boton_de_zona_cambia_a_modificar_con_diagnostico_guardado(self):
+	def test_boton_de_zona_pide_solicitud_con_diagnostico_guardado(self):
 		self.client.post('/principal/', self.respuestas)
 
 		response = self.client.get('/principal/')
 
-		self.assertContains(response, '>Modificar</button>')
+		self.assertContains(response, '>Solicitar modificación</button>')
 		self.assertNotContains(response, '>Continuar al diagnóstico</button>')
 
-	def test_actualiza_el_formulario_existente_del_paciente(self):
+	def test_no_actualiza_el_formulario_sin_aprobacion(self):
 		self.client.post('/principal/', self.respuestas)
 		respuestas_actualizadas = {**self.respuestas, 'pregunta5': '8'}
 		self.client.post('/principal/', respuestas_actualizadas)
 
 		self.assertEqual(Diagnostico.objects.filter(usuario=self.usuario).count(), 1)
-		self.assertEqual(Diagnostico.objects.get(usuario=self.usuario).nivel_dolor, 8)
+		self.assertEqual(Diagnostico.objects.get(usuario=self.usuario).nivel_dolor, 5)
 
-	def test_elimina_permanentemente_las_respuestas_guardadas(self):
+	def test_no_elimina_permanentemente_las_respuestas_guardadas(self):
 		self.client.post('/principal/', self.respuestas)
 
 		response = self.client.post(
@@ -119,8 +127,7 @@ class DiagnosticFormTests(TestCase):
 		)
 
 		self.assertRedirects(response, '/principal/#diagnostico', fetch_redirect_response=False)
-		self.assertFalse(Diagnostico.objects.filter(usuario=self.usuario).exists())
-		self.assertContains(self.client.get(reverse('principal')), 'Guardar diagnóstico')
+		self.assertTrue(Diagnostico.objects.filter(usuario=self.usuario).exists())
 
 	def test_guarda_el_rango_de_dolor_seleccionado(self):
 		response = self.client.get(reverse('principal'))
@@ -198,6 +205,70 @@ class DiagnosticFormTests(TestCase):
 		self.assertEqual(response.status_code, 200)
 		self.assertIn('pregunta5', response.context['form'].errors)
 		self.assertFalse(Diagnostico.objects.exists())
+
+	def test_solicitud_aprobada_permite_una_modificacion(self):
+		self.client.post('/principal/', self.respuestas)
+		paciente = Paciente.objects.get(usuario=self.usuario)
+		doctor = Usuario.objects.create(
+			email='doctor-solicitud-test@example.com',
+			nombre='Doctor solicitud',
+			role=Usuario.ROLE_DOCTOR,
+		)
+		paciente.doctor = doctor
+		paciente.save(update_fields=['doctor'])
+
+		solicitud_response = self.client.post(
+			reverse('create_diagnostic_modification_request'),
+			{'motivo': 'Cambió el nivel de dolor'},
+		)
+		self.assertEqual(solicitud_response.status_code, 201)
+		solicitud = SolicitudModificacionDiagnostico.objects.get(solicitante=self.usuario)
+
+		doctor_client = Client()
+		self.autenticar(doctor_client, doctor)
+		aprobacion = doctor_client.post(
+			reverse('review_diagnostic_modification_request', args=[solicitud.pk]),
+			{'accion': 'aprobar', 'respuesta': 'Puedes modificarlo ahora'},
+		)
+		self.assertEqual(aprobacion.status_code, 200)
+
+		modificacion = self.client.post(
+			reverse('principal'),
+			{**self.respuestas, 'pregunta5': '8'},
+		)
+		self.assertEqual(modificacion.status_code, 302)
+		self.assertEqual(Diagnostico.objects.get(usuario=self.usuario).nivel_dolor, 8)
+		solicitud.refresh_from_db()
+		self.assertEqual(solicitud.estado, SolicitudModificacionDiagnostico.ESTADO_COMPLETADA)
+
+		self.client.post(reverse('principal'), {**self.respuestas, 'pregunta5': '10'})
+		self.assertEqual(Diagnostico.objects.get(usuario=self.usuario).nivel_dolor, 8)
+
+	def test_solicitud_rechazada_no_desbloquea_el_diagnostico(self):
+		self.client.post('/principal/', self.respuestas)
+		paciente = Paciente.objects.get(usuario=self.usuario)
+		doctor = Usuario.objects.create(
+			email='doctor-rechazo-test@example.com',
+			nombre='Doctor rechazo',
+			role=Usuario.ROLE_DOCTOR,
+		)
+		paciente.doctor = doctor
+		paciente.save(update_fields=['doctor'])
+		self.client.post(reverse('create_diagnostic_modification_request'), {'motivo': 'Corrección'})
+		solicitud = SolicitudModificacionDiagnostico.objects.get(solicitante=self.usuario)
+
+		doctor_client = Client()
+		self.autenticar(doctor_client, doctor)
+		rechazo = doctor_client.post(
+			reverse('review_diagnostic_modification_request', args=[solicitud.pk]),
+			{'accion': 'rechazar', 'respuesta': 'La modificación no es necesaria'},
+		)
+		self.assertEqual(rechazo.status_code, 200)
+
+		self.client.post(reverse('principal'), {**self.respuestas, 'pregunta5': '10'})
+		solicitud.refresh_from_db()
+		self.assertEqual(solicitud.estado, SolicitudModificacionDiagnostico.ESTADO_RECHAZADA)
+		self.assertEqual(Diagnostico.objects.get(usuario=self.usuario).nivel_dolor, 5)
 
 	def test_doctor_no_puede_enviar_el_formulario_de_paciente(self):
 		doctor = Usuario.objects.create(
@@ -354,6 +425,7 @@ class SessionRescheduleTests(TestCase):
 		session.save()
 
 	def test_especialista_asignado_reagenda_y_calendario_refleja_el_cambio(self):
+		fecha_original = self.sesion.fecha
 		fecha_nueva = timezone.localtime(timezone.now() + timedelta(days=5)).replace(second=0, microsecond=0)
 		response = self.doctor_client.post(
 			reverse('reschedule_session', args=[self.paciente.pk, self.sesion.pk]),
@@ -364,6 +436,12 @@ class SessionRescheduleTests(TestCase):
 		self.assertTrue(response.json()['success'])
 		self.sesion.refresh_from_db()
 		self.assertEqual(timezone.localtime(self.sesion.fecha), fecha_nueva)
+		registro = RegistroGestionSesion.objects.get(
+			sesion=self.sesion,
+			accion=RegistroGestionSesion.ACCION_FECHA_CAMBIADA,
+		)
+		self.assertEqual(registro.fecha_anterior, fecha_original)
+		self.assertEqual(timezone.localtime(registro.fecha_nueva), fecha_nueva)
 
 		patient_client = Client()
 		self.autenticar(patient_client, self.usuario)
@@ -1101,6 +1179,158 @@ class AppearancePreferenceTests(TestCase):
 		self.assertEqual(response.status_code, 401)
 
 
+class PatientVideoSearchTests(TestCase):
+	def test_busqueda_de_videos_muestra_placeholder_predeterminado_al_paciente(self):
+		usuario = Usuario.objects.create(
+			email='paciente-videos@example.com',
+			nombre='Paciente de prueba',
+			role=Usuario.ROLE_PACIENTE,
+		)
+		client = Client()
+		session = client.session
+		session['current_user'] = usuario.email
+		session.save()
+
+		response = client.get(reverse('principal'))
+
+		self.assertEqual(response.status_code, 200)
+		self.assertContains(response, 'placeholder="Buscar ejercicios..."')
+		self.assertNotContains(response, f'placeholder="{usuario.email}"')
+		self.assertContains(response, 'type="search"')
+		self.assertContains(response, 'aria-label="Buscar ejercicios"')
+
+
+class VideoDetailPostureBlockTests(TestCase):
+	def _authenticated_client(self, role):
+		usuario = Usuario.objects.create(
+			email=f'{role}-posture-detail@example.com',
+			nombre='Usuario de prueba',
+			role=role,
+		)
+		client = Client()
+		session = client.session
+		session['current_user'] = usuario.email
+		session['current_user_role'] = usuario.role
+		session.save()
+		return client
+
+	def _render_youtube_detail(self, client, video_id):
+		video = {
+			'title': 'Ejercicio de prueba',
+			'description': 'Descripción del ejercicio.',
+			'category': 'Rodilla',
+			'video_id': video_id,
+			'catalog_index': 0,
+			'is_local': False,
+			'embed_url': f'https://www.youtube.com/embed/{video_id}?rel=0',
+			'video_url': '/media/ejercicio.mp4',
+			'hls_url': '',
+			'quality_sources': '{}',
+		}
+		with patch('princpal.views.load_videos', return_value=[video]):
+			return client.get(reverse('video_detail', args=[0]))
+
+	def test_paciente_ve_bloque_con_id_de_youtube(self):
+		video_id = 'zXKTOdE7dRg'
+		client = self._authenticated_client(Usuario.ROLE_PACIENTE)
+		response = self._render_youtube_detail(client, video_id)
+
+		self.assertEqual(response.status_code, 200)
+		self.assertContains(response, 'Revisar mi postura con la cámara')
+		self.assertContains(response, f'data-video-id="{video_id}"')
+		self.assertContains(
+			response,
+			f'data-config-url="/principal/api/notificaciones/postura/{video_id}/"',
+		)
+		self.assertContains(response, 'Esta función es orientativa y no sustituye a tu fisioterapeuta.')
+		self.assertContains(response, 'role="status" aria-live="polite"')
+		self.assertContains(response, 'id="videoReviewLayout"')
+		self.assertContains(response, 'id="postureSetupDialog"')
+		self.assertContains(response, 'Se recomienda primero ver el video completo')
+		self.assertContains(response, 'data-setup-config="posicion_camara"')
+		self.assertContains(response, 'src="/static/princpal/js/postura.js?v=3"')
+		rendered_html = response.content.decode()
+		self.assertLess(
+			rendered_html.index('id="postureCameraStage"'),
+			rendered_html.index('id="postureReviewTitle"'),
+		)
+		self.assertEqual(VideoView.objects.get().video_id, video_id)
+
+	def test_video_visto_guarda_si_revision_postural_estaba_habilitada(self):
+		video_id = 'zXKTOdE7dRg'
+		doctor = Usuario.objects.create(
+			email='doctor-configura-postura@example.com',
+			nombre='Especialista',
+			role=Usuario.ROLE_DOCTOR,
+		)
+		ConfiguracionPostura.objects.create(
+			video_id=video_id,
+			estado=ConfiguracionPostura.ESTADO_HABILITADO,
+			posicion_camara=ConfiguracionPostura.POSICION_FRENTE,
+			articulacion='rodilla',
+			lado='izquierdo',
+			angulo_min=30,
+			angulo_max=90,
+			actualizado_por=doctor,
+		)
+		client = self._authenticated_client(Usuario.ROLE_PACIENTE)
+
+		response = self._render_youtube_detail(client, video_id)
+
+		self.assertEqual(response.status_code, 200)
+		self.assertTrue(VideoView.objects.get().posture_review_enabled)
+
+	def test_paciente_ve_bloque_con_id_de_video_local(self):
+		client = self._authenticated_client(Usuario.ROLE_PACIENTE)
+		video = Video.objects.create(
+			title='Ejercicio local',
+			category='Rodilla',
+			file='videos/ejercicio.mp4',
+		)
+		video_id = f'local-{video.pk}'
+		with patch('princpal.views.load_external_videos', return_value=[]):
+			response = client.get(reverse('video_detail', args=[0]))
+
+		self.assertEqual(response.status_code, 200)
+		self.assertContains(response, f'data-video-id="{video_id}"')
+		self.assertContains(
+			response,
+			f'data-config-url="/principal/api/notificaciones/postura/{video_id}/"',
+		)
+		self.assertEqual(VideoView.objects.get().video_id, video_id)
+
+	def test_medico_no_ve_bloque_de_revision_de_postura(self):
+		client = self._authenticated_client(Usuario.ROLE_DOCTOR)
+		response = self._render_youtube_detail(client, 'zXKTOdE7dRg')
+
+		self.assertEqual(response.status_code, 200)
+		self.assertNotContains(response, 'Revisar mi postura con la cámara')
+		self.assertNotContains(response, 'data-video-id=')
+		self.assertNotContains(response, 'src="/static/princpal/js/postura.js?v=3"')
+		self.assertContains(response, 'id="postureConfigForm"')
+		self.assertContains(response, 'src="/static/princpal/js/posture-config.js?v=2"')
+
+	def test_paciente_no_ve_el_formulario_de_configuracion(self):
+		client = self._authenticated_client(Usuario.ROLE_PACIENTE)
+		response = self._render_youtube_detail(client, 'zXKTOdE7dRg')
+
+		self.assertEqual(response.status_code, 200)
+		self.assertNotContains(response, 'id="postureConfigForm"')
+		self.assertNotContains(response, 'src="/static/princpal/js/posture-config.js?v=2"')
+
+	def test_medico_inactivo_no_ve_el_formulario_de_configuracion(self):
+		client = self._authenticated_client(Usuario.ROLE_DOCTOR)
+		usuario = Usuario.objects.get(email='doctor-posture-detail@example.com')
+		usuario.is_active = False
+		usuario.save(update_fields=['is_active'])
+
+		response = self._render_youtube_detail(client, 'zXKTOdE7dRg')
+
+		self.assertEqual(response.status_code, 200)
+		self.assertNotContains(response, 'id="postureConfigForm"')
+		self.assertNotContains(response, 'src="/static/princpal/js/posture-config.js?v=2"')
+
+
 class VideoHistoryTests(TestCase):
 	def setUp(self):
 		self.usuario = Usuario.objects.create(
@@ -1111,6 +1341,33 @@ class VideoHistoryTests(TestCase):
 		session = self.client.session
 		session['current_user'] = self.usuario.email
 		session.save()
+
+	def test_historial_del_paciente_indica_el_estado_de_revision_postural_al_ver(self):
+		video = {
+			'video_id': 'postura-enabled-video',
+			'title': 'Video con revisión postural',
+			'category': 'Rodilla',
+			'preview_image': '',
+			'catalog_index': 0,
+		}
+		VideoView.objects.create(
+			user_email=self.usuario.email,
+			video_id=video['video_id'],
+			category=video['category'],
+			posture_review_enabled=True,
+		)
+
+		with patch('princpal.views.load_videos', return_value=[video]):
+			response = self.client.get(reverse('principal'))
+			api_response = self.client.get(reverse('history'))
+
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.context['recent_videos'][0]['posture_review_status'], 'activa')
+		self.assertContains(response, 'Revisión de postura activa')
+		self.assertEqual(
+			api_response.json()['recent_videos']['items'][0]['posture_review_status'],
+			'activa',
+		)
 
 	def test_api_devuelve_los_ocho_videos_unicos_vistos_mas_recientemente(self):
 		videos = [
@@ -1277,7 +1534,16 @@ class VideoHistoryTests(TestCase):
 		self.assertNotContains(response, 'Recomendado para tu zona')
 
 	def test_filtros_y_carga_de_videos_comparten_zonas_generales(self):
-		response = self.client.get('/principal/')
+		doctor = Usuario.objects.create(
+			email='filtros-doctor@example.com',
+			nombre='Médico de filtros',
+			role=Usuario.ROLE_DOCTOR,
+		)
+		doctor_client = Client()
+		session = doctor_client.session
+		session['current_user'] = doctor.email
+		session.save()
+		response = doctor_client.get('/principal/')
 
 		for body_zone in (
 			('Cabeza', 'cabeza'),
@@ -1427,6 +1693,123 @@ class MedicalDashboardTests(TestCase):
 		self.assertContains(doctor_page, 'id="painAlertsCard"')
 		self.assertNotContains(patient_page, 'id="painAlertsCard"')
 
+	def test_historial_profesional_muestra_las_cuatro_categorias(self):
+		response = self.client.get(reverse('principal'))
+
+		self.assertContains(response, 'Historial profesional')
+		self.assertContains(response, 'Solicitudes de modificación de diagnóstico')
+		self.assertContains(response, 'Rutinas asignadas')
+		self.assertContains(response, 'Historial de configuración de revisión de postura')
+		self.assertContains(response, 'Solicitudes de gestión de sesiones')
+
+	def test_api_de_historial_profesional_devuelve_datos_recientes(self):
+		today = timezone.localdate()
+		RutinaAsignada.objects.create(
+			paciente=self.patient,
+			video_id='history-api-routine',
+			titulo='Rutina reciente',
+			fecha_programada=today,
+			fecha_inicio=today,
+			fecha_fin=today + timedelta(days=5),
+			dias_semana=[0, 2],
+		)
+		HistorialConfiguracionPostura.objects.create(
+			video_id='history-api-posture',
+			estado=ConfiguracionPostura.ESTADO_HABILITADO,
+			articulacion='rodilla',
+			lado='izquierdo',
+			doctor=self.doctor,
+		)
+		session = Sesion.objects.create(
+			paciente=self.patient,
+			fecha=timezone.now() + timedelta(days=2),
+			objetivo='Sesión reciente',
+			estado=Sesion.ESTADO_PROGRAMADA,
+		)
+		RegistroGestionSesion.objects.create(
+			doctor=self.doctor,
+			realizado_por=self.doctor,
+			paciente=self.patient,
+			sesion=session,
+			objetivo=session.objetivo,
+			accion=RegistroGestionSesion.ACCION_ASIGNADA,
+			fecha_nueva=session.fecha,
+		)
+
+		response = self.client.get(reverse('doctor_history_data'))
+
+		self.assertEqual(response.status_code, 200)
+		data = response.json()
+		self.assertEqual(data['routines'][0]['title'], 'Rutina reciente')
+		self.assertEqual(data['posture'][0]['video_id'], 'history-api-posture')
+		self.assertEqual(data['sessions'][0]['objective'], 'Sesión reciente')
+
+	def test_dashboard_accepts_ajax_for_evaluation_goal_and_session(self):
+		evaluation_response = self.client.post(
+			reverse('register_clinical_evaluation', args=[self.patient.pk]),
+			{'nivel_dolor': '3', 'metrica': 'Fuerza', 'valor_actual': '18', 'unidad': 'kg'},
+			HTTP_ACCEPT='application/json',
+		)
+		goal_response = self.client.post(
+			reverse('add_therapeutic_goal', args=[self.patient.pk]),
+			{
+				'nombre': 'Recuperar fuerza',
+				'metrica': 'Fuerza',
+				'direccion': 'mayor',
+				'valor_objetivo': '25',
+				'unidad': 'kg',
+			},
+			HTTP_ACCEPT='application/json',
+		)
+		goal = ObjetivoTerapeutico.objects.get(paciente=self.patient)
+		future_date = timezone.localtime(timezone.now() + timedelta(days=3)).strftime('%Y-%m-%dT%H:%M')
+		session_response = self.client.post(
+			reverse('schedule_session', args=[self.patient.pk]),
+			{
+				'fecha': future_date,
+				'objetivo_terapeutico': str(goal.pk),
+				'duracion_minutos': '45',
+				'enlace_ubicacion': '',
+				'nota_objetivo': '',
+			},
+			HTTP_ACCEPT='application/json',
+		)
+
+		self.assertEqual(evaluation_response.status_code, 200)
+		self.assertTrue(evaluation_response.json()['success'])
+		self.assertEqual(goal_response.status_code, 200)
+		self.assertTrue(goal_response.json()['success'])
+		self.assertEqual(session_response.status_code, 200)
+		session_payload = session_response.json()['session']
+		self.assertTrue(session_response.json()['success'])
+		self.assertEqual(session_payload['patient'], self.patient.nombre)
+		self.assertEqual(session_payload['objective'], goal.nombre)
+
+	def test_historial_profesional_incluye_rutinas_y_videos_habilitados(self):
+		today = timezone.localdate()
+		RutinaAsignada.objects.create(
+			paciente=self.patient,
+			video_id='doctor-history-routine',
+			titulo='Rutina de movilidad',
+			fecha_programada=today,
+			fecha_inicio=today,
+			fecha_fin=today + timedelta(days=7),
+			dias_semana=[0, 2, 4],
+		)
+		HistorialConfiguracionPostura.objects.create(
+			video_id='doctor-history-posture',
+			estado=ConfiguracionPostura.ESTADO_HABILITADO,
+			articulacion='rodilla',
+			lado='izquierdo',
+			doctor=self.doctor,
+		)
+
+		response = self.client.get(reverse('principal'))
+
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.context['doctor_routine_history'][0].titulo, 'Rutina de movilidad')
+		self.assertEqual(response.context['doctor_posture_history'][0]['video_id'], 'doctor-history-posture')
+
 	def test_doctor_can_register_evaluation_goal_and_planned_session(self):
 		evaluation_response = self.client.post(
 			reverse('register_clinical_evaluation', args=[self.patient.pk]),
@@ -1473,6 +1856,11 @@ class MedicalDashboardTests(TestCase):
 		self.assertEqual(session.duracion_minutos, 45)
 		self.assertEqual(session.enlace_ubicacion, 'Consultorio 2')
 		self.assertEqual(session.estado, Sesion.ESTADO_PROGRAMADA)
+		self.assertTrue(RegistroGestionSesion.objects.filter(
+			sesion=session,
+			accion=RegistroGestionSesion.ACCION_ASIGNADA,
+			doctor=self.doctor,
+		).exists())
 
 	def test_no_agenda_si_el_paciente_o_el_medico_tienen_un_choque(self):
 		goal = ObjetivoTerapeutico.objects.create(
@@ -2203,3 +2591,108 @@ class PatientProgressTests(TestCase):
 			'Selecciona al menos un día de la semana.',
 		)
 		self.assertFalse(RutinaAsignada.objects.filter(paciente=self.patient).exists())
+
+
+class VideoUploadAccessTests(TestCase):
+	def setUp(self):
+		self.temporary_media = tempfile.TemporaryDirectory()
+		self.addCleanup(self.temporary_media.cleanup)
+		self.media_settings = override_settings(MEDIA_ROOT=self.temporary_media.name)
+		self.media_settings.enable()
+		self.addCleanup(self.media_settings.disable)
+		self.media_root = Path(self.temporary_media.name)
+
+		self.doctor = Usuario.objects.create(
+			email='video-upload-doctor@example.com',
+			nombre='Médico de prueba',
+			role=Usuario.ROLE_DOCTOR,
+		)
+		self.patient = Usuario.objects.create(
+			email='video-upload-patient@example.com',
+			nombre='Paciente de prueba',
+			role=Usuario.ROLE_PACIENTE,
+		)
+		self.doctor_client = Client()
+		self.patient_client = Client()
+		self.authenticate(self.doctor_client, self.doctor)
+		self.authenticate(self.patient_client, self.patient)
+
+	def authenticate(self, client, user):
+		session = client.session
+		session['current_user'] = user.email
+		session.save()
+
+	def upload_data(self):
+		return {
+			'title': 'Ejercicio de prueba',
+			'description': 'Video para probar la subida.',
+			'level': 'Principiante',
+			'category': 'Rodilla',
+			'file': SimpleUploadedFile(
+				'ejercicio.mp4',
+				b'contenido de prueba',
+				content_type='video/mp4',
+			),
+		}
+
+	def test_medico_activo_puede_subir_video_en_media_temporal(self):
+		with patch('princpal.views.generate_hls', return_value='') as generate_hls:
+			response = self.doctor_client.post(reverse('upload_video'), self.upload_data())
+
+		self.assertEqual(response.status_code, 200)
+		self.assertTrue(response.json()['success'])
+		catalog_video_id = response.json()['catalog_video_id']
+		self.assertEqual(Video.objects.count(), 1)
+		video = Video.objects.get()
+		self.assertTrue((self.media_root / video.file.name).is_file())
+		generate_hls.assert_called_once_with(video)
+		card_response = self.doctor_client.get(
+			reverse('videos_page'),
+			{'video_id': catalog_video_id},
+		)
+		self.assertContains(card_response, 'Ejercicio de prueba')
+
+	def test_paciente_no_puede_subir_archivo_ni_crear_video(self):
+		video_count = Video.objects.count()
+		with patch('princpal.views.generate_hls') as generate_hls:
+			response = self.patient_client.post(reverse('upload_video'), self.upload_data())
+
+		self.assertEqual(response.status_code, 403)
+		self.assertEqual(response.json(), {
+			'success': False,
+			'error': 'Solo los médicos activos pueden subir videos.',
+		})
+		self.assertEqual(Video.objects.count(), video_count)
+		self.assertEqual(list(self.media_root.rglob('*')), [])
+		generate_hls.assert_not_called()
+
+	def test_medico_inactivo_no_puede_subir_videos(self):
+		self.doctor.is_active = False
+		self.doctor.save(update_fields=['is_active'])
+
+		with patch('princpal.views.generate_hls') as generate_hls:
+			response = self.doctor_client.post(reverse('upload_video'), self.upload_data())
+
+		self.assertEqual(response.status_code, 403)
+		self.assertEqual(Video.objects.count(), 0)
+		self.assertEqual(list(self.media_root.rglob('*')), [])
+		generate_hls.assert_not_called()
+
+	def test_sin_sesion_la_subida_responde_401(self):
+		with patch('princpal.views.generate_hls') as generate_hls:
+			response = Client().post(reverse('upload_video'), self.upload_data())
+
+		self.assertEqual(response.status_code, 401)
+		self.assertFalse(response.json()['success'])
+		self.assertEqual(Video.objects.count(), 0)
+		self.assertEqual(list(self.media_root.rglob('*')), [])
+		generate_hls.assert_not_called()
+
+	def test_solo_medicos_ven_el_formulario_de_subida(self):
+		patient_response = self.patient_client.get(reverse('principal'))
+		doctor_response = self.doctor_client.get(reverse('principal'))
+
+		self.assertEqual(patient_response.status_code, 200)
+		self.assertNotContains(patient_response, 'id="videoUploadTitle"')
+		self.assertEqual(doctor_response.status_code, 200)
+		self.assertContains(doctor_response, 'id="videoUploadTitle"')

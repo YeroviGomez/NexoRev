@@ -1,47 +1,89 @@
 # Conectar Django con PostgreSQL
 
-Esta guía explica cómo configurar tu proyecto Django para usar una base de datos PostgreSQL en lugar de SQLite.
+NexoRev utiliza PostgreSQL como motor de datos. Django crea las tablas mediante migraciones; no debes crear manualmente las tablas de la aplicación.
 
-## 1. Instalar PostgreSQL
+## Requisitos
 
-1. Descarga e instala PostgreSQL desde https://www.postgresql.org/download/windows/.
-2. Durante la instalación, crea una contraseña para el usuario `postgres`.
-3. Usa pgAdmin o la consola `psql` para crear la base de datos y el usuario:
+- PostgreSQL instalado y en ejecución.
+- Python y las dependencias de `requirements.txt`.
+- Acceso a `psql` o pgAdmin.
+
+## Crear la base de datos
+
+Ejecuta las siguientes sentencias como un usuario administrador de PostgreSQL, por ejemplo `postgres`. Sustituye las contraseñas por valores propios; no reutilices credenciales de ejemplo en un entorno compartido.
 
 ```sql
 CREATE DATABASE nexorev_db;
-CREATE USER nexorev_user WITH PASSWORD 'abcdabcdab';
-GRANT ALL PRIVILEGES ON DATABASE nexorev_db TO nexorev_user;
+CREATE USER nexorev_admin WITH PASSWORD 'CAMBIA_ESTA_CONTRASENA';
+ALTER DATABASE nexorev_db OWNER TO nexorev_admin;
+GRANT ALL PRIVILEGES ON DATABASE nexorev_db TO nexorev_admin;
 ```
 
-4. Crea la tabla para el login de usuarios. En este ejemplo usamos correo y contraseña:
+Conéctate a `nexorev_db` y concede los permisos necesarios sobre el esquema:
 
 ```sql
-CREATE TABLE usuarios (
-    id SERIAL PRIMARY KEY,
-    email VARCHAR(254) UNIQUE NOT NULL,
-    password VARCHAR(128) NOT NULL,
-    nombre VARCHAR(150),
-    is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    modo_oscuro BOOLEAN NOT NULL DEFAULT FALSE,
-    fecha_creacion TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
+\c nexorev_db
+GRANT USAGE, CREATE ON SCHEMA public TO nexorev_admin;
+ALTER SCHEMA public OWNER TO nexorev_admin;
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO nexorev_admin;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO nexorev_admin;
 ```
 
-> Importante: guarda las contraseñas en la base de datos como hashes seguros, no texto claro.
+Los permisos del esquema deben otorgarse después de que el usuario sea dueño de la base de datos o después de crear el esquema.
 
-### 4.1 Insertar datos en la tabla
+## Valores predeterminados de la aplicación
 
-Hacer `makemigrations` y `migrate` crea la estructura de la tabla, pero no inserta datos automáticamente. Para ver filas en la tabla debes crear registros manualmente.
+`NexoRev/settings.py` lee estas variables:
 
-Ejemplo SQL de inserción básica:
+| Variable | Valor predeterminado |
+|---|---|
+| `POSTGRES_DB` | `nexorev_db` |
+| `POSTGRES_USER` | `nexorev_admin` |
+| `POSTGRES_PASSWORD` | Contraseña configurada en PostgreSQL |
+| `POSTGRES_HOST` | `localhost` |
+| `POSTGRES_PORT` | `5436` |
 
-```sql
-INSERT INTO usuarios (email, password, nombre)
-VALUES ('usuario@dominio.com', 'tu_contraseña_hasheada', 'Usuario Prueba');
+La contraseña predeterminada aparece únicamente como valor de desarrollo. Cámbiala en PostgreSQL y configúrala mediante variables de entorno.
+
+## Configurar variables en PowerShell
+
+Desde la sesión actual:
+
+```powershell
+$env:POSTGRES_DB = 'nexorev_db'
+$env:POSTGRES_USER = 'nexorev_admin'
+$env:POSTGRES_PASSWORD = 'CAMBIA_ESTA_CONTRASENA'
+$env:POSTGRES_HOST = 'localhost'
+$env:POSTGRES_PORT = '5436'
 ```
 
-Ejemplo usando el ORM de Django (preferido si ya tienes el modelo `Usuario`):
+Para conservarlas en el usuario de Windows:
+
+```powershell
+setx POSTGRES_DB "nexorev_db"
+setx POSTGRES_USER "nexorev_admin"
+setx POSTGRES_PASSWORD "CAMBIA_ESTA_CONTRASENA"
+setx POSTGRES_HOST "localhost"
+setx POSTGRES_PORT "5436"
+```
+
+Después de `setx`, abre nuevamente VS Code y todas las terminales. Si PostgreSQL usa el puerto estándar `5432`, configura `POSTGRES_PORT=5432`.
+
+## Instalar dependencias y aplicar migraciones
+
+Desde la raíz del proyecto:
+
+```powershell
+python -m pip install -r requirements.txt
+python manage.py makemigrations
+python manage.py migrate
+```
+
+Usa `makemigrations` para detectar cambios en los modelos. Para una instalación nueva, `migrate` crea todas las tablas necesarias, incluyendo usuarios, recuperación, 2FA, pacientes, mensajes y notificaciones.
+
+## Crear un usuario
+
+No insertes contraseñas en texto claro ni use SQL para administrarlas manualmente. Para crear una cuenta desde Django:
 
 ```powershell
 python manage.py shell
@@ -49,86 +91,32 @@ python manage.py shell
 
 ```python
 from crear_cuenta.models import Usuario
-usuario = Usuario(email='usuario@dominio.com', nombre='Usuario Prueba')
-usuario.set_password('tu_contraseña_segura')
+
+usuario = Usuario(email='usuario@dominio.com', nombre='Usuario de prueba')
+usuario.set_password('UnaClaveSegura123')
 usuario.save()
 ```
 
-Si prefieres insertar datos desde la consola SQL, recuerda que la contraseña debe estar hasheada si tu app la valida con `check_password()`.
+El campo `password` almacena un hash generado por Django y no una contraseña legible.
 
-## 2. Instalar la librería de Python
-
-Activa el entorno virtual de tu proyecto y ejecuta:
+## Verificar y ejecutar
 
 ```powershell
-cd c:\Users\Yerovi\Desktop\NexoRev\env\NexoRev
-..\Scripts\Activate.ps1
-pip install psycopg2-binary
-```
-
-> Si prefieres no usar `psycopg2-binary`, puedes instalar `psycopg2` con compilación local, pero en Windows `psycopg2-binary` suele ser más sencillo.
-
-## 3. Configurar `settings.py`
-
-Abre `NexoRev\NexoRev\settings.py` y modifica la sección `DATABASES` para usar PostgreSQL:
-
-```python
-import os
-from pathlib import Path
-
-BASE_DIR = Path(__file__).resolve().parent.parent
-
-# ... otras configuraciones ...
-
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.postgresql',
-        'NAME': os.environ.get('POSTGRES_DB', 'nexorev_db'),
-        'USER': os.environ.get('POSTGRES_USER', 'nexorev_admin'),
-        'PASSWORD': os.environ.get('POSTGRES_PASSWORD', 'abcdabcdab'),
-        'HOST': os.environ.get('POSTGRES_HOST', 'localhost'),
-        'PORT': os.environ.get('POSTGRES_PORT', '5432'),
-    }
-}
-```
-
-## 4. Variables de entorno opcionales
-
-Puedes definir variables de entorno en PowerShell para no dejar datos sensibles en el código fuente:
-
-```powershell
-$env:POSTGRES_DB = 'nexorev_db'
-$env:POSTGRES_USER = 'nexorev_user'
-$env:POSTGRES_PASSWORD = 'tu_contraseña_segura'
-$env:POSTGRES_HOST = 'localhost'
-$env:POSTGRES_PORT = '5432'
-```
-
-Si prefieres, usa un archivo `.env` con `python-dotenv` y carga esos valores en `settings.py`.
-
-## 5. Ejecutar migraciones
-
-Después de guardar los cambios, ejecuta:
-
-```powershell
-python manage.py migrate
-```
-
-## 6. Verificar la conexión
-
-Inicia el servidor de Django y asegúrate de que no hay errores de conexión:
-
-```powershell
+python manage.py check
 python manage.py runserver
 ```
 
-Si ves errores relacionados con PostgreSQL, revisa:
+Si falla la conexión, verifica:
 
-- que el servidor PostgreSQL esté en marcha
-- que el nombre de la base de datos, usuario y contraseña sean correctos
-- que el puerto `5432` esté disponible
+- que PostgreSQL esté iniciado;
+- que el puerto coincide con `POSTGRES_PORT`;
+- que el usuario y la contraseña sean válidos;
+- que `nexorev_db` exista;
+- que el usuario tenga permisos sobre el esquema `public`;
+- que el firewall o el servidor permitan la conexión.
 
-## 7. Notas adicionales
+Pruebas con la base configurada:
 
-- Si trabajas con Docker o con otra máquina, cambia `HOST` al nombre del contenedor o IP correspondiente.
-- Para producción, no uses `psycopg2-binary`; usa `psycopg2` con una instalación más estable.
+```powershell
+python manage.py test login crear_cuenta princpal notificaciones mensajeria ajustes
+```

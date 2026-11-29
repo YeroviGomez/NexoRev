@@ -1,210 +1,107 @@
-# Recuperación de Contraseña - Documentación
+# Recuperación de contraseña
 
-## 📋 Descripción General
+## Resumen
 
-Se ha implementado un flujo completo y seguro de recuperación de contraseña sin modificar la base de datos. El sistema utiliza sesiones y códigos temporales de 6 dígitos.
+NexoRev implementa una recuperación en varias etapas:
 
-## 🔄 Flujo del Usuario
+1. solicitud del correo;
+2. código de recuperación enviado por correo;
+3. respuestas a las preguntas de seguridad, si la cuenta las configuró;
+4. ingreso y confirmación de una contraseña nueva.
 
-### 1. **Página de Login**
-- El usuario hace clic en "¿Olvidaste tu contraseña?"
-- Se redirige a `/login/forgot-password/`
+El código temporal, el correo y los estados de verificación se conservan en la sesión. Los modelos `PasswordRecovery`, `TwoFactorCode` y `RecoverySecurityAttempt` forman parte de la estructura migrada de la aplicación.
 
-### 2. **Formulario de Correo** (`forgot_password.html`)
-```
-┌─────────────────────────────┐
-│  RECUPERAR CONTRASEÑA       │
-├─────────────────────────────┤
-│ Ingresa tu correo           │
-│ [correo@ejemplo.com      ]  │
-│                             │
-│ [ENVIAR CÓDIGO]             │
-│ Volver al inicio de sesión  │
-└─────────────────────────────┘
-```
+## Rutas
 
-**Acciones:**
-- Valida que el correo sea válido
-- Verifica que el usuario existe en el sistema
-- Genera un código de 6 dígitos
-- Envía el código por email
-- Redirige a `/login/verify-recovery-code/`
-- **Duración**: El código es válido por 15 minutos
+| Acción | Ruta |
+|---|---|
+| Solicitar recuperación | `/login/recuperar_contraseña/` |
+| Verificar código y continuar | `/login/verify-recovery-code/` |
+| Inicio de sesión | `/login/` |
 
-### 3. **Formulario de Recuperación** (`verify_recovery_code.html`)
-```
-┌──────────────────────────────────┐
-│  CAMBIAR CONTRASEÑA              │
-├──────────────────────────────────┤
-│ Código de Recuperación           │
-│ [000000]                         │
-│                                  │
-│ Nueva Contraseña                 │
-│ [••••••••] (mín. 8 caracteres)   │
-│                                  │
-│ Confirmar Contraseña             │
-│ [••••••••]                       │
-│                                  │
-│ [CAMBIAR CONTRASEÑA]             │
-│ Solicitar un nuevo código        │
-└──────────────────────────────────┘
-```
+El enlace “¿Olvidaste tu contraseña?” se encuentra en la página de inicio de sesión.
 
-**Acciones:**
-- Valida el código de 6 dígitos
-- Verifica que la contraseña tenga al menos 8 caracteres
-- Verifica que contenga letras Y números
-- Valida que ambas contraseñas coincidan
-- Actualiza la contraseña del usuario
-- Limpia la sesión
-- Muestra mensaje de éxito
+## Flujo
 
-### 4. **Confirmación de Éxito**
-```
-┌──────────────────────────────┐
-│  ¡ÉXITO!                     │
-├──────────────────────────────┤
-│ Tu contraseña ha sido        │
-│ actualizada correctamente.   │
-│                              │
-│ Contraseña actualizada...    │
-│                              │
-│ [IR AL INICIO DE SESIÓN]     │
-└──────────────────────────────┘
-```
+### 1. Solicitud
 
-## 🔐 Características de Seguridad
+La vista normaliza el correo a minúsculas y valida su formato y dominio. Los dominios permitidos son `gmail.com`, `hotmail.com`, `outlook.com`, `live.com`, `yahoo.com`, `icloud.com`, `protonmail.com`, `zoho.com`, `aol.com`, `gmx.com`, `yandex.com`, `mail.com`, `fastmail.com` y `tutanota.com`.
 
-✅ **Validación de Código:**
-- Código de 6 dígitos aleatorios
-- Válido por 15 minutos
-- Se invalida después de usarse
-- Se almacena solo en sesión (no en BD)
+Si el correo no existe o la cuenta está inactiva, la respuesta no revela si está registrado. Si existe, se genera un código aleatorio de seis dígitos y se envía por correo.
 
-✅ **Validación de Contraseña:**
-- Mínimo 8 caracteres
-- Debe contener letras Y números
-- Confirmación de contraseña
-- Se usa hashing seguro (Django make_password)
+### 2. Código
 
-✅ **Seguridad de Email:**
-- Valida dominios permitidos
-- Verifica que el usuario existe
-- No revela si un email está registrado o no
+El código vence a los 15 minutos y debe ingresar exactamente seis dígitos. No se usa el modelo `PasswordRecovery` para validar el código actual: la vista compara el código generado contra el almacenado en la sesión.
 
-✅ **Validación de Sesión:**
-- Timeout de 15 minutos para el código
-- Se limpia después de usarse
-- Se limpia si hay error
+### 3. Preguntas de seguridad
 
-## 📧 Configuración de Email
+Las cuentas que hayan configurado al menos una pregunta deben responder todas las preguntas asociadas. Las respuestas se normalizan eliminando espacios excesivos y convirtiéndolas a minúsculas. Se comparan contra el hash generado por Django; las respuestas claras no se guardan ni se incluyen en las respuestas de la API.
 
-La aplicación ya tiene configurada la siguiente credencial en `settings.py`:
+Las cuentas sin preguntas continúan directamente al cambio de contraseña.
 
-```python
-EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
-EMAIL_HOST = 'smtp.gmail.com'
-EMAIL_PORT = 587
-EMAIL_USE_TLS = True
-EMAIL_HOST_USER = 'nexorevofi@gmail.com'
-EMAIL_HOST_PASSWORD = 'vvfaadaovwkqfydp'
+Si las preguntas cambian mientras una recuperación está pendiente, el proceso se reinicia y solicita un nuevo código.
+
+### 4. Nueva contraseña
+
+La contraseña nueva debe cumplir:
+
+- al menos ocho caracteres;
+- contener letras y números;
+- ser confirmada igual en ambos campos.
+
+La contraseña se guarda con `set_password()`, que aplica el hash de Django.
+
+## Límites de intentos
+
+Los intentos fallidos se registran en `RecoverySecurityAttempt`. La solicitud y la verificación pueden bloquearse después de cinco fallos en una ventana de 15 minutos, contabilizados por correo. Durante el bloqueo no se envía un nuevo código.
+
+Los intentos incluyen:
+
+- código de correo incorrecto;
+- una o varias respuestas de seguridad incorrectas.
+
+El registro guarda correo, dirección IP y fecha, pero no almacena el código ni las respuestas.
+
+## Configuración del correo
+
+Si no existen `EMAIL_HOST_USER` y `EMAIL_HOST_PASSWORD`, Django usa el backend de consola y muestra los correos en la terminal.
+
+Para usar SMTP:
+
+```powershell
+$env:EMAIL_HOST = 'smtp.gmail.com'
+$env:EMAIL_PORT = '587'
+$env:EMAIL_USE_TLS = 'true'
+$env:EMAIL_HOST_USER = 'tu-correo@gmail.com'
+$env:EMAIL_HOST_PASSWORD = 'tu-contraseña-de-aplicacion'
+$env:DEFAULT_FROM_EMAIL = 'tu-correo@gmail.com'
 ```
 
-**Nota:** Esta es una contraseña de aplicación de Google (App Password), no la contraseña de la cuenta.
+Para Gmail se debe usar una contraseña de aplicación y no la contraseña normal de la cuenta. Las credenciales deben configurarse como variables de entorno y no agregarse al código, a la documentación ni al repositorio.
 
-## 🗂️ Archivos Modificados
+Consulta `README.md` para las instrucciones permanentes de Windows con `setx`.
 
-### Backend
-- ✅ `login/views.py` - Vistas actualizadas con mejor validación
-- ✅ `login/urls.py` - Rutas ya configuradas
-- ✅ `login/models.py` - Modelos disponibles (no se usan en BD)
+## Modelos relacionados
 
-### Frontend
-- ✅ `login/templates/login.html` - Botón "¿Olvidaste tu contraseña?"
-- ✅ `login/templates/login/forgot_password.html` - Mejorado
-- ✅ `login/templates/login/verify_recovery_code.html` - Mejorado
+- `Usuario.security_questions`: preguntas configuradas por el usuario.
+- `PasswordRecovery`: registros históricos de recuperación.
+- `RecoverySecurityAttempt`: intentos fallidos y bloqueo.
+- `TwoFactorCode`: códigos de inicio de sesión en dos pasos.
 
-### Estilos
-- ✅ `login/static/arte.css` - Estilos para mensajes mejorados
+La recuperación no elimina ni reemplaza los registros existentes de otros usuarios.
 
-## 🧪 Pruebas
+## Pruebas
 
-Se incluye un script de prueba: `test_password_recovery.py`
+Las pruebas automatizadas del flujo están en `login/tests.py`:
 
-Para ejecutar la prueba:
-```bash
-python manage.py shell < test_password_recovery.py
+```powershell
+python manage.py test login.tests.PasswordRecoverySecurityTests
 ```
 
-O desde la shell de Django:
-```python
-from test_password_recovery import test_forgot_password_flow
-test_forgot_password_flow()
+También se puede ejecutar el módulo completo:
+
+```powershell
+python manage.py test login
 ```
 
-## 📱 Dominios de Email Permitidos
-
-El sistema solo acepta estos dominios:
-- gmail.com
-- hotmail.com
-- outlook.com
-- live.com
-- yahoo.com
-- icloud.com
-- protonmail.com
-- zoho.com
-- aol.com
-- gmx.com
-- yandex.com
-- mail.com
-- fastmail.com
-- tutanota.com
-
-## ⚠️ Notas Importantes
-
-1. **Base de Datos**: No se modificó la estructura de la BD. El sistema usa sesiones.
-
-2. **Email**: El código se envía por email. Asegúrate de que el servidor de correo esté accesible.
-
-3. **Timeout de Sesión**: El código expira en 15 minutos. Puedes cambiar esto en `forgot_password_view`:
-   ```python
-   request.session.set_expiry(timedelta(minutes=15))
-   ```
-
-4. **Requisitos de Contraseña**:
-   - Mínimo 8 caracteres
-   - Debe incluir letras (A-Z, a-z)
-   - Debe incluir números (0-9)
-
-## 🚀 Flujo Resumido
-
-```
-Usuario → Olvidé contraseña → Ingresa email → Recibe código por email
-   ↓
-Valida código → Ingresa nueva contraseña → Confirma → Éxito
-   ↓
-Redirige a login → Usa nuevas credenciales → ¡Listo!
-```
-
-## 🔧 Mantenimiento
-
-### Cambiar duración del código
-En `login/views.py`, línea en `forgot_password_view`:
-```python
-request.session.set_expiry(timedelta(minutes=15))  # Cambiar 15 al valor deseado
-```
-
-### Cambiar requisitos de contraseña
-En `login/views.py`, línea en `verify_recovery_code`:
-```python
-if len(password) < 8:  # Cambiar 8 al mínimo deseado
-```
-
-### Cambiar dominios permitidos
-En `login/views.py`, buscar `allowed_domains` y actualizar el conjunto.
-
----
-
-**Estado**: ✅ FUNCIONAL Y LISTO PARA PRODUCCIÓN
-
-No se modificó la base de datos como se solicitó.
+`test_password_recovery.py` contiene un script auxiliar y no sustituye el conjunto formal de pruebas de Django.

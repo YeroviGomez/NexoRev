@@ -294,9 +294,11 @@
       progress = data.progress;
       render(progress);
       setText('patientProgressUpdated', 'Actualizado ahora');
+      return true;
     } catch (error) {
       console.error('No se pudo actualizar Mi Progreso.', error);
       setText('patientProgressUpdated', 'No se pudo actualizar');
+      return false;
     } finally {
       refreshing = false;
     }
@@ -325,7 +327,11 @@
       });
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo completar la rutina.');
-      await refreshProgress();
+      if (await refreshProgress()) {
+        window.showSuccess('Rutina completada', data.message || 'Tu progreso se actualizó correctamente.');
+      } else {
+        window.showAlert('Rutina completada', 'Se guardó tu rutina, pero el progreso no pudo actualizarse todavía.');
+      }
     } catch (error) {
       message.textContent = error instanceof Error ? error.message : String(error);
       message.hidden = false;

@@ -1,4 +1,90 @@
 <section class="app-view" id="historialView" data-view="historial">
+  {% if usuario and usuario.is_doctor %}
+    <div class="history-panel professional-history" data-history-refresh-url="{% url 'doctor_history_data' %}">
+      <header class="page-head compact section-guide-head">
+        <div><h1>Historial profesional</h1><p>Consulta las solicitudes y acciones clínicas recientes.</p></div>
+        <button class="section-guide-trigger" type="button" data-tutorial-view="historial">Guía de uso</button>
+      </header>
+      <div class="history-tabs" role="tablist" aria-label="Categorías del historial profesional">
+        <button class="history-tab is-active" id="doctorDiagnosticHistoryTab" type="button" role="tab" aria-selected="true" aria-controls="doctorDiagnosticHistoryPanel" data-history-tab="doctor-diagnostics">Solicitudes de diagnóstico</button>
+        <button class="history-tab" id="doctorRoutineHistoryTab" type="button" role="tab" aria-selected="false" aria-controls="doctorRoutineHistoryPanel" data-history-tab="doctor-routines">Rutinas asignadas</button>
+        <button class="history-tab" id="doctorPostureHistoryTab" type="button" role="tab" aria-selected="false" aria-controls="doctorPostureHistoryPanel" data-history-tab="doctor-posture">Videos con postura</button>
+        <button class="history-tab" id="doctorSessionHistoryTab" type="button" role="tab" aria-selected="false" aria-controls="doctorSessionHistoryPanel" data-history-tab="doctor-sessions">Gestión de sesiones</button>
+      </div>
+
+      <section class="history-section" id="doctorDiagnosticHistoryPanel" role="tabpanel" aria-labelledby="doctorDiagnosticHistoryTab" data-history-panel="doctor-diagnostics">
+        <h2>Solicitudes de modificación de diagnóstico</h2>
+        <div class="professional-history-scroll" data-history-scroll tabindex="0" aria-label="Historial de solicitudes de modificación de diagnóstico">
+          <ul class="professional-history-list" data-professional-history-list="diagnostics">
+            {% for item in doctor_diagnostic_requests %}
+              <li class="professional-history-item">
+                <div class="professional-history-heading">
+                  <strong>{{ item.patient }}</strong>
+                  <span class="professional-history-badge is-{{ item.status }}">{{ item.status_display }}</span>
+                </div>
+                <p>{{ item.created_at }} · {{ item.diagnosis_zone|default:"Zona no registrada" }} · Dolor {{ item.diagnosis_pain }}/10</p>
+                {% if item.reason %}<p><strong>Motivo:</strong> {{ item.reason }}</p>{% endif %}
+                {% if item.response %}<p><strong>Respuesta:</strong> {{ item.response }}</p>{% endif %}
+              </li>
+            {% empty %}
+              <li class="history-empty">Aún no hay solicitudes de modificación.</li>
+            {% endfor %}
+          </ul>
+        </div>
+      </section>
+
+      <section class="history-section" id="doctorRoutineHistoryPanel" role="tabpanel" aria-labelledby="doctorRoutineHistoryTab" data-history-panel="doctor-routines" hidden>
+        <h2>Rutinas asignadas</h2>
+        <div class="professional-history-scroll" data-history-scroll tabindex="0" aria-label="Historial de rutinas asignadas">
+          <ul class="professional-history-list" data-professional-history-list="routines">
+            {% for item in doctor_routine_history %}
+              <li class="professional-history-item">
+                <div class="professional-history-heading"><strong>{{ item.titulo }}</strong><span>Asignada</span></div>
+                <p>Paciente: {{ item.paciente.nombre }}</p>
+                <p>Asignada el {{ item.asignada_en|date:"d/m/Y H:i" }} · Periodo {{ item.fecha_inicio|date:"d/m/Y" }}–{{ item.fecha_fin|date:"d/m/Y" }}</p>
+              </li>
+            {% empty %}
+              <li class="history-empty">Aún no has asignado rutinas.</li>
+            {% endfor %}
+          </ul>
+        </div>
+      </section>
+
+      <section class="history-section" id="doctorPostureHistoryPanel" role="tabpanel" aria-labelledby="doctorPostureHistoryTab" data-history-panel="doctor-posture" hidden>
+        <h2>Historial de configuración de revisión de postura</h2>
+        <div class="professional-history-scroll" data-history-scroll tabindex="0" aria-label="Historial de videos habilitados para revisar postura">
+          <ul class="professional-history-list" data-professional-history-list="posture">
+            {% for item in doctor_posture_history %}
+              <li class="professional-history-item">
+                <div class="professional-history-heading"><strong>{{ item.title }}</strong><span class="professional-history-badge is-{{ item.status }}">{{ item.status_display }}</span></div>
+                <p>Actualizado el {{ item.configured_at }} · {{ item.joint }} · Lado {{ item.side }}</p>
+              </li>
+            {% empty %}
+              <li class="history-empty">Aún no has habilitado la revisión de postura en videos.</li>
+            {% endfor %}
+          </ul>
+        </div>
+      </section>
+
+      <section class="history-section" id="doctorSessionHistoryPanel" role="tabpanel" aria-labelledby="doctorSessionHistoryTab" data-history-panel="doctor-sessions" hidden>
+        <h2>Solicitudes de gestión de sesiones</h2>
+        <div class="professional-history-scroll" data-history-scroll tabindex="0" aria-label="Historial de gestión de sesiones">
+          <ul class="professional-history-list" data-professional-history-list="sessions">
+            {% for item in doctor_session_history %}
+              <li class="professional-history-item">
+                <div class="professional-history-heading"><strong>{{ item.patient }}</strong><span>{{ item.action }}</span></div>
+                <p>{{ item.objective }} · {{ item.recorded_at }} · Por {{ item.actor }}</p>
+                {% if item.old_date or item.new_date %}<p>{% if item.old_date %}{{ item.old_date }}{% else %}Sin fecha anterior{% endif %} → {% if item.new_date %}{{ item.new_date }}{% else %}Sin fecha nueva{% endif %}</p>{% endif %}
+                {% if item.old_state or item.new_state %}<p>Estado: {{ item.old_state|default:"—" }} → {{ item.new_state|default:"—" }}</p>{% endif %}
+              </li>
+            {% empty %}
+              <li class="history-empty">Aún no hay acciones de gestión de sesiones.</li>
+            {% endfor %}
+          </ul>
+        </div>
+      </section>
+    </div>
+  {% else %}
   <div class="history-panel">
     <header class="page-head compact section-guide-head">
       <div><h1>Historial</h1><p>Consulta tus videos vistos y completados</p></div>
@@ -23,6 +109,9 @@
             <div class="history-video-copy">
               <a class="history-video-title" href="{% url 'video_detail' item.catalog_index %}">{{ item.title }}</a>
               <time datetime="{{ item.viewed_at|date:'c' }}">Visto el {{ item.viewed_at|date:"d/m/Y H:i" }}</time>
+              <span class="history-posture-status is-{{ item.posture_review_status }}">
+                {% if item.posture_review_status == 'activa' %}Revisión de postura activa{% elif item.posture_review_status == 'inactiva' %}Revisión de postura no activa{% else %}Estado de postura no registrado{% endif %}
+              </span>
             </div>
             <a class="history-replay-link" href="{% url 'video_detail' item.catalog_index %}">Volver a ver</a>
           </li>
@@ -60,6 +149,9 @@
               <span class="history-video-title">{{ item.title }}</span>
             {% endif %}
             <time>{{ item.completed_at|date:"d/m/Y H:i" }} · Completado</time>
+            <span class="history-posture-status is-{{ item.posture_review_status }}">
+              {% if item.posture_review_status == 'activa' %}Revisión de postura activa{% elif item.posture_review_status == 'inactiva' %}Revisión de postura no activa{% else %}Estado de postura no registrado{% endif %}
+            </span>
           </div>
           {% if item.catalog_index != None %}<a class="history-replay-link" href="{% url 'video_detail' item.catalog_index %}">Volver a ver</a>{% endif %}
         </li>
@@ -72,4 +164,5 @@
       </nav>
     </section>
   </div>
+  {% endif %}
 </section>

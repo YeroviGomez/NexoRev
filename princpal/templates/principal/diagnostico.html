@@ -32,6 +32,43 @@
     <button class="section-guide-trigger" type="button" data-tutorial-view="diagnostico">Guía de uso</button>
   </header>
 
+  {% if is_diagnostic_update and patient_diagnostic_modification_request.status != 'aprobada' %}
+    <section class="diagnostic-lock panel" aria-labelledby="diagnosticLockedTitle" data-request-url="{% url 'create_diagnostic_modification_request' %}">
+      <div class="diagnostic-lock-heading">
+        <div>
+          <h2 id="diagnosticLockedTitle">Tu diagnóstico ya está registrado</h2>
+          <p>Las respuestas quedaron protegidas. Para realizar cambios necesitas autorización del profesional.</p>
+        </div>
+      </div>
+      <div class="diagnostic-lock-status">
+        {% if patient_diagnostic_modification_request.status == 'pendiente' %}
+          <div><strong>Solicitud pendiente</strong><p>El profesional revisará tu solicitud de modificación.</p></div>
+        {% elif patient_diagnostic_modification_request.status == 'rechazada' %}
+          <div><strong>Solicitud rechazada</strong><p>Puedes enviar una nueva solicitud si necesitas corregir información.</p></div>
+          {% if patient_diagnostic_modification_request.response %}<p class="diagnostic-lock-response"><strong>Respuesta:</strong> {{ patient_diagnostic_modification_request.response }}</p>{% endif %}
+        {% elif patient_diagnostic_modification_request.status == 'completada' %}
+          <div><strong>Modificación completada</strong><p>Tu diagnóstico actualizado ya fue guardado.</p></div>
+        {% else %}
+          <div><strong>Diagnóstico protegido</strong><p>Tu registro inicial no puede modificarse directamente.</p></div>
+        {% endif %}
+      </div>
+      <div class="diagnostic-lock-request">
+        {% if patient_diagnostic_modification_request.status == 'pendiente' %}
+          <label for="diagnosticModificationReason">¿Qué deseas modificar?</label>
+          <textarea id="diagnosticModificationReason" rows="3" disabled>Solicitud pendiente</textarea>
+        {% else %}
+          <label for="diagnosticModificationReason">¿Qué deseas modificar?</label>
+          <textarea id="diagnosticModificationReason" maxlength="2000" rows="3" placeholder="Ejemplo: la zona afectada o el nivel actual de dolor"></textarea>
+          <div class="diagnostic-lock-actions">
+            <button type="button" class="primary-btn" id="requestDiagnosticModification">
+              Solicitar modificación
+            </button>
+            <p class="diagnostic-request-feedback" id="diagnosticModificationFeedback" role="status"></p>
+          </div>
+        {% endif %}
+      </div>
+    </section>
+  {% else %}
   <form class="diagnostic-form panel" id="diagnosticForm" method="post" novalidate>
     {% csrf_token %}
     {{ form.zona_afectada }}
@@ -103,11 +140,10 @@
   </form>
 
   {% if is_diagnostic_update %}
-    <form class="diagnostic-delete-form" method="post" action="{% url 'principal' %}" onsubmit="return confirm('¿Eliminar permanentemente todas las respuestas de este diagnóstico? Esta acción no se puede deshacer.');">
-      {% csrf_token %}
-      <input type="hidden" name="action" value="delete_diagnostico">
-      <button class="diagnostic-delete-button" type="submit">Eliminar respuestas guardadas</button>
-    </form>
+    {% if patient_diagnostic_modification_request.status == 'aprobada' %}
+      <p class="diagnostic-request-status">El profesional aprobó una edición única. Cuando guardes el formulario, se cerrará esta autorización.</p>
+    {% endif %}
+  {% endif %}
   {% endif %}
 
   {% if messages %}

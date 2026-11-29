@@ -6,7 +6,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from io import BytesIO, StringIO
 from unittest.mock import MagicMock, patch
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlparse
 import zlib
 from zoneinfo import ZoneInfo
 
@@ -29,12 +29,15 @@ from princpal.models import (
     Paciente,
     RutinaAsignada,
     Sesion,
+    Video,
 )
 from .forms import RecordatorioForm
 from .exports import exportar_reporte_pdf, exportar_reporte_xlsx
 from .models import (
     AlertaDolor,
+    ConfiguracionPostura,
     EnvioResumenSemanal,
+    HistorialConfiguracionPostura,
     Recordatorio,
     RegistroRecordatorio,
 )
@@ -2550,3 +2553,342 @@ class RunLocalCommandTests(SimpleTestCase):
                 'enviar_resumenes_semanales',
             ],
         )
+
+
+class ConfiguracionPosturaApiTests(TestCase):
+    VIDEO_ID = 'abcdefghijk'
+
+    def setUp(self):
+        self.doctor = Usuario.objects.create(
+            email='doctor-postura-api@example.com',
+            nombre='Médico de postura',
+            role=Usuario.ROLE_DOCTOR,
+        )
+        self.paciente = Usuario.objects.create(
+            email='paciente-postura-api@example.com',
+            nombre='Paciente de postura',
+            role=Usuario.ROLE_PACIENTE,
+        )
+        self.client_doctor = self.crear_cliente(self.doctor)
+        self.client_paciente = self.crear_cliente(self.paciente)
+
+    @staticmethod
+    def crear_cliente(usuario):
+        client = Client()
+        session = client.session
+        session['current_user'] = usuario.email
+        session['current_user_role'] = usuario.role
+        session.save()
+        return client
+
+    def url(self, video_id=VIDEO_ID):
+        return reverse('notif_configuracion_postura', args=[video_id])
+
+    @staticmethod
+    def payload():
+        return {
+            'estado': 'habilitado',
+            'posicion_camara': 'frente',
+            'articulacion': 'rodilla',
+            'lado': 'izquierdo',
+            'angulo_min': 30,
+            'angulo_max': 120,
+        }
+
+    def put(self, client, video_id=VIDEO_ID, payload=None):
+        return client.put(
+            self.url(video_id),
+            data=json.dumps(self.payload() if payload is None else payload),
+            content_type='application/json',
+        )
+
+    def test_usuario_autenticado_ve_video_sin_configurar(self):
+        response = self.client_paciente.get(self.url())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {
+            'success': True,
+            'estado': 'sin_configurar',
+            'posicion_camara': None,
+            'articulacion': None,
+            'lado': None,
+            'angulo_min': None,
+            'angulo_max': None,
+            'tolerancia_grados': None,
+        })
+
+    def test_medico_crea_configuracion_y_usa_tolerancia_predeterminada(self):
+        response = self.put(self.client_doctor)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()['success'])
+        configuracion = ConfiguracionPostura.objects.get(video_id=self.VIDEO_ID)
+        self.assertEqual(configuracion.actualizado_por, self.doctor)
+        self.assertEqual(configuracion.tolerancia_grados, 10)
+        history = HistorialConfiguracionPostura.objects.get(video_id=self.VIDEO_ID)
+        self.assertEqual(history.doctor, self.doctor)
+        self.assertEqual(history.estado, ConfiguracionPostura.ESTADO_HABILITADO)
+        self.assertEqual(history.articulacion, 'rodilla')
+
+    def test_no_compatible_se_guarda_sin_campos_de_configuracion(self):
+        response = self.put(
+            self.client_doctor,
+            payload={'estado': 'no_compatible'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        configuracion = ConfiguracionPostura.objects.get(video_id=self.VIDEO_ID)
+        self.assertEqual(configuracion.estado, 'no_compatible')
+        self.assertIsNone(configuracion.posicion_camara)
+        self.assertIsNone(configuracion.articulacion)
+        self.assertIsNone(configuracion.lado)
+        self.assertIsNone(configuracion.angulo_min)
+        self.assertIsNone(configuracion.angulo_max)
+
+    def test_no_compatible_ignora_campos_enviados_y_los_guarda_como_null(self):
+        self.put(self.client_doctor)
+
+        response = self.put(
+            self.client_doctor,
+            payload={
+                'estado': 'no_compatible',
+                'posicion_camara': 'invalida',
+                'articulacion': None,
+                'lado': False,
+                'angulo_min': '30',
+                'angulo_max': True,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        configuracion = ConfiguracionPostura.objects.get(video_id=self.VIDEO_ID)
+        self.assertEqual(configuracion.estado, 'no_compatible')
+        self.assertIsNone(configuracion.posicion_camara)
+        self.assertIsNone(configuracion.articulacion)
+        self.assertIsNone(configuracion.lado)
+        self.assertIsNone(configuracion.angulo_min)
+        self.assertIsNone(configuracion.angulo_max)
+
+    def test_put_actualiza_la_misma_fila(self):
+        self.put(self.client_doctor)
+        configuracion = ConfiguracionPostura.objects.get(video_id=self.VIDEO_ID)
+        payload = self.payload()
+        payload.update({
+            'estado': 'habilitado',
+            'posicion_camara': 'perfil',
+            'angulo_min': 45,
+            'angulo_max': 135,
+            'tolerancia_grados': 15,
+        })
+
+        response = self.put(self.client_doctor, payload=payload)
+
+        self.assertEqual(response.status_code, 200)
+        configuracion.refresh_from_db()
+        self.assertEqual(ConfiguracionPostura.objects.count(), 1)
+        self.assertEqual(configuracion.estado, 'habilitado')
+        self.assertEqual(configuracion.posicion_camara, 'perfil')
+        self.assertEqual(configuracion.angulo_min, 45)
+        self.assertEqual(configuracion.angulo_max, 135)
+        self.assertEqual(configuracion.tolerancia_grados, 15)
+
+    def test_habilitado_requiere_todos_los_campos(self):
+        payload = self.payload()
+        del payload['lado']
+
+        response = self.put(self.client_doctor, payload=payload)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(ConfiguracionPostura.objects.exists())
+
+    def test_habilitado_rechaza_un_solo_angulo(self):
+        for field_name in ('angulo_min', 'angulo_max'):
+            with self.subTest(field=field_name):
+                payload = self.payload()
+                del payload[field_name]
+                response = self.put(self.client_doctor, payload=payload)
+                self.assertEqual(response.status_code, 400)
+        self.assertFalse(ConfiguracionPostura.objects.exists())
+
+    def test_rechaza_angulo_que_no_es_entero_json(self):
+        for field_name, value in (
+            ('angulo_min', '30'),
+            ('angulo_min', True),
+            ('angulo_max', '120'),
+            ('angulo_max', False),
+        ):
+            with self.subTest(field=field_name, value=value):
+                payload = self.payload()
+                payload[field_name] = value
+                response = self.put(self.client_doctor, payload=payload)
+                self.assertEqual(response.status_code, 400)
+                self.assertFalse(response.json()['success'])
+        self.assertFalse(ConfiguracionPostura.objects.exists())
+
+    def test_rechaza_angulos_invertidos_y_fuera_de_rango(self):
+        invalid_payloads = []
+        inverted = self.payload()
+        inverted.update({'angulo_min': 130, 'angulo_max': 120})
+        invalid_payloads.append(inverted)
+        below_zero = self.payload()
+        below_zero['angulo_min'] = -1
+        invalid_payloads.append(below_zero)
+        above_maximum = self.payload()
+        above_maximum['angulo_max'] = 181
+        invalid_payloads.append(above_maximum)
+        tolerance_too_high = self.payload()
+        tolerance_too_high['tolerancia_grados'] = 46
+        invalid_payloads.append(tolerance_too_high)
+
+        for payload in invalid_payloads:
+            with self.subTest(payload=payload):
+                response = self.put(self.client_doctor, payload=payload)
+                self.assertEqual(response.status_code, 400)
+                self.assertFalse(response.json()['success'])
+        self.assertFalse(ConfiguracionPostura.objects.exists())
+
+    def test_rechaza_tolerancia_que_no_es_entero(self):
+        for value in ('10', True, 46):
+            with self.subTest(value=value):
+                payload = self.payload()
+                payload['tolerancia_grados'] = value
+                response = self.put(self.client_doctor, payload=payload)
+                self.assertEqual(response.status_code, 400)
+        self.assertFalse(ConfiguracionPostura.objects.exists())
+
+    def test_rechaza_opciones_invalidas(self):
+        for field_name in ('estado', 'posicion_camara', 'articulacion', 'lado'):
+            with self.subTest(field=field_name):
+                payload = self.payload()
+                payload[field_name] = 'invalido'
+                response = self.put(self.client_doctor, payload=payload)
+                self.assertEqual(response.status_code, 400)
+                self.assertFalse(response.json()['success'])
+        self.assertFalse(ConfiguracionPostura.objects.exists())
+
+    def test_paciente_no_puede_actualizar_configuracion(self):
+        response = self.put(self.client_paciente)
+
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(response.json()['success'])
+        self.assertFalse(ConfiguracionPostura.objects.exists())
+
+    def test_medico_inactivo_no_puede_actualizar_configuracion(self):
+        self.doctor.is_active = False
+        self.doctor.save(update_fields=['is_active'])
+
+        response = self.put(self.client_doctor)
+
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(response.json()['success'])
+        self.assertFalse(ConfiguracionPostura.objects.exists())
+
+    def test_sin_sesion_recibe_401(self):
+        response = Client().get(self.url())
+
+        self.assertEqual(response.status_code, 401)
+        self.assertFalse(response.json()['success'])
+
+    def test_tolerancia_omitida_conserva_el_valor_actual(self):
+        payload = self.payload()
+        payload['tolerancia_grados'] = 20
+        self.put(self.client_doctor, payload=payload)
+
+        response = self.put(self.client_doctor, payload=self.payload())
+
+        self.assertEqual(response.status_code, 200)
+        configuracion = ConfiguracionPostura.objects.get(video_id=self.VIDEO_ID)
+        self.assertEqual(configuracion.tolerancia_grados, 20)
+
+    def test_rechaza_video_id_con_formato_invalido(self):
+        for video_id in ('bad!id', 'abcdefghij', 'a' * 65, 'bad/id'):
+            with self.subTest(video_id=video_id):
+                response = self.client_paciente.get(self.url(video_id))
+                self.assertEqual(response.status_code, 400)
+                self.assertFalse(response.json()['success'])
+
+    def test_ids_reales_del_catalogo_pasan_el_validador(self):
+        from notificaciones.views import _validate_posture_video_id
+
+        catalog_path = settings.BASE_DIR / 'princpal' / 'data' / 'videos.txt'
+        urls = [
+            line.strip()
+            for line in catalog_path.read_text(encoding='utf-8').splitlines()
+            if line.strip().startswith(('http://', 'https://'))
+        ]
+        video_ids = []
+        for url in urls:
+            parsed = urlparse(url)
+            host = parsed.hostname or ''
+            if host.endswith('youtu.be'):
+                video_id = parsed.path.strip('/').split('/', 1)[0]
+            elif parsed.path.startswith('/watch'):
+                video_id = parse_qs(parsed.query).get('v', [''])[0]
+            elif parsed.path.startswith(('/shorts/', '/embed/', '/live/')):
+                video_id = parsed.path.split('/')[2]
+            else:
+                video_id = ''
+            video_ids.append(video_id)
+
+        self.assertTrue(video_ids)
+        for video_id in video_ids:
+            with self.subTest(video_id=video_id):
+                self.assertIsNone(_validate_posture_video_id(video_id))
+
+    def test_video_local_inexistente_responde_404(self):
+        responses = (
+            self.client_paciente.get(self.url('local-999')),
+            self.put(self.client_doctor, video_id='local-999'),
+        )
+        for response in responses:
+            self.assertEqual(response.status_code, 404)
+            self.assertFalse(response.json()['success'])
+
+    def test_video_local_existente_se_acepta(self):
+        video = Video.objects.create(
+            title='Video local de postura',
+            file='videos/video-local-postura.mp4',
+        )
+
+        response = self.client_paciente.get(self.url(f'local-{video.pk}'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['estado'], 'sin_configurar')
+
+    def test_base_de_datos_rechaza_angulos_invalidos(self):
+        base = {
+            'video_id': 'dbconstraint1',
+            'estado': 'habilitado',
+            'posicion_camara': 'frente',
+            'articulacion': 'rodilla',
+            'lado': 'ambos',
+        }
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                ConfiguracionPostura.objects.create(
+                    **base,
+                    angulo_min=120,
+                    angulo_max=90,
+                )
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                ConfiguracionPostura.objects.create(
+                    **{**base, 'video_id': 'dbconstraint2'},
+                    angulo_min=0,
+                    angulo_max=181,
+                )
+        self.assertFalse(ConfiguracionPostura.objects.exists())
+
+    def test_base_de_datos_rechaza_habilitado_con_campos_nulos(self):
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                ConfiguracionPostura.objects.create(
+                    video_id='enablednull01',
+                    estado='habilitado',
+                    posicion_camara=None,
+                    articulacion=None,
+                    lado=None,
+                    angulo_min=None,
+                    angulo_max=None,
+                )
+        self.assertFalse(ConfiguracionPostura.objects.exists())

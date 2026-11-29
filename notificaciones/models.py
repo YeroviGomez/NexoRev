@@ -1,6 +1,7 @@
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
-from django.db.models import Q
+from django.db.models import F, Q
+from django.utils import timezone
 
 
 class AlertaDolor(models.Model):
@@ -172,3 +173,156 @@ class EnvioResumenSemanal(models.Model):
 
     def __str__(self):
         return f'Resumen de {self.paciente} — {self.semana_inicio:%Y-%m-%d}'
+
+
+class ConfiguracionPostura(models.Model):
+    ESTADO_HABILITADO = 'habilitado'
+    ESTADO_NO_COMPATIBLE = 'no_compatible'
+    ESTADO_CHOICES = [
+        (ESTADO_HABILITADO, 'Habilitado'),
+        (ESTADO_NO_COMPATIBLE, 'No compatible'),
+    ]
+
+    POSICION_FRENTE = 'frente'
+    POSICION_PERFIL = 'perfil'
+    POSICION_CHOICES = [
+        (POSICION_FRENTE, 'Frente'),
+        (POSICION_PERFIL, 'Perfil'),
+    ]
+
+    ARTICULACION_CHOICES = [
+        ('rodilla', 'Rodilla'),
+        ('cadera', 'Cadera'),
+        ('codo', 'Codo'),
+        ('hombro', 'Hombro'),
+    ]
+
+    LADO_CHOICES = [
+        ('izquierdo', 'Izquierdo'),
+        ('derecho', 'Derecho'),
+        ('ambos', 'Ambos'),
+    ]
+
+    video_id = models.CharField('ID del video', max_length=64, unique=True)
+    estado = models.CharField('estado', max_length=13, choices=ESTADO_CHOICES)
+    posicion_camara = models.CharField(
+        'posición de cámara',
+        max_length=6,
+        choices=POSICION_CHOICES,
+        null=True,
+        blank=True,
+    )
+    articulacion = models.CharField(
+        'articulación',
+        max_length=8,
+        choices=ARTICULACION_CHOICES,
+        null=True,
+        blank=True,
+    )
+    lado = models.CharField(
+        'lado',
+        max_length=10,
+        choices=LADO_CHOICES,
+        null=True,
+        blank=True,
+    )
+    angulo_min = models.PositiveSmallIntegerField(
+        'ángulo mínimo',
+        validators=[MaxValueValidator(180)],
+        null=True,
+        blank=True,
+    )
+    angulo_max = models.PositiveSmallIntegerField(
+        'ángulo máximo',
+        validators=[MaxValueValidator(180)],
+        null=True,
+        blank=True,
+    )
+    tolerancia_grados = models.PositiveSmallIntegerField(
+        'tolerancia en grados',
+        default=10,
+        validators=[MaxValueValidator(45)],
+    )
+    actualizado_por = models.ForeignKey(
+        'crear_cuenta.Usuario',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='configuraciones_postura_actualizadas',
+        verbose_name='actualizado por',
+    )
+    actualizado_en = models.DateTimeField('actualizado el', auto_now=True)
+
+    class Meta:
+        verbose_name = 'Configuración de postura'
+        verbose_name_plural = 'Configuraciones de postura'
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    Q(angulo_min__isnull=True)
+                    | Q(angulo_max__isnull=True)
+                    | Q(angulo_min__lte=F('angulo_max'))
+                ),
+                name='postura_min_lte_max',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(angulo_min__isnull=True)
+                    | Q(angulo_max__isnull=True)
+                    | Q(
+                        angulo_min__gte=0,
+                        angulo_min__lte=180,
+                        angulo_max__gte=0,
+                        angulo_max__lte=180,
+                    )
+                ),
+                name='postura_angles_0_180',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    ~Q(estado='habilitado')
+                    | Q(
+                        posicion_camara__isnull=False,
+                        articulacion__isnull=False,
+                        lado__isnull=False,
+                        angulo_min__isnull=False,
+                        angulo_max__isnull=False,
+                    )
+                ),
+                name='postura_habilitada_campos_requeridos',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.video_id} — {self.estado}'
+
+
+class HistorialConfiguracionPostura(models.Model):
+    video_id = models.CharField('ID del video', max_length=64)
+    estado = models.CharField(
+        'estado registrado',
+        max_length=13,
+        choices=ConfiguracionPostura.ESTADO_CHOICES,
+    )
+    articulacion = models.CharField('articulación', max_length=8, blank=True)
+    lado = models.CharField('lado', max_length=10, blank=True)
+    doctor = models.ForeignKey(
+        'crear_cuenta.Usuario',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='historial_configuracion_postura',
+        limit_choices_to={'role': 'doctor'},
+    )
+    registrada_en = models.DateTimeField('registrada el', default=timezone.now)
+
+    class Meta:
+        ordering = ['-registrada_en', '-pk']
+        verbose_name = 'Historial de configuración de postura'
+        verbose_name_plural = 'Historial de configuraciones de postura'
+        indexes = [
+            models.Index(fields=['doctor', '-registrada_en']),
+        ]
+
+    def __str__(self):
+        return f'{self.video_id} — {self.get_estado_display()}'
