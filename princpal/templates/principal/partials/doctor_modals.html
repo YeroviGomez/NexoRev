@@ -1,0 +1,102 @@
+<dialog class="doctor-form-modal" id="doctorScheduleModal" aria-labelledby="doctorScheduleTitle">
+  <div class="doctor-form-modal-card">
+    <header><h2 id="doctorScheduleTitle">Agendar sesión</h2><button type="button" class="doctor-modal-close" data-close-doctor-modal aria-label="Cerrar formulario">×</button></header>
+    <p class="doctor-profile-context" data-doctor-profile-context hidden>Expediente de <strong data-profile-patient-name></strong> · el paciente está preseleccionado.</p>
+    {% include "principal/partials/schedule_session_form.html" %}
+  </div>
+</dialog>
+
+<dialog class="doctor-form-modal" id="doctorRoutineModal" aria-labelledby="doctorRoutineTitle">
+  <div class="doctor-form-modal-card">
+    <header><h2 id="doctorRoutineTitle">Asignar rutina</h2><button type="button" class="doctor-modal-close" data-close-doctor-modal aria-label="Cerrar formulario">×</button></header>
+    <p class="doctor-profile-context" data-doctor-profile-context hidden>Expediente de <strong data-profile-patient-name></strong> · el paciente está preseleccionado.</p>
+    {% include "principal/partials/assign_routine_form.html" %}
+  </div>
+</dialog>
+
+<dialog class="doctor-form-modal" id="doctorEvaluationModal" aria-labelledby="doctorEvaluationTitle">
+  <div class="doctor-form-modal-card">
+    <header><h2 id="doctorEvaluationTitle">Registrar evaluación</h2><button type="button" class="doctor-modal-close" data-close-doctor-modal aria-label="Cerrar formulario">×</button></header>
+    <p class="doctor-profile-context" data-doctor-profile-context hidden>Expediente de <strong data-profile-patient-name></strong> · el paciente está preseleccionado.</p>
+    <form class="dashboard-form" id="evaluationForm" method="post" data-action-template="{% url 'register_clinical_evaluation' 0 %}">
+      {% csrf_token %}
+      <label>Paciente<select name="patient_id" required><option value="">Selecciona un paciente</option></select></label>
+      <label>Dolor EVA<input name="nivel_dolor" type="number" min="0" max="10" step="1" required></label>
+      {{ clinical_measurement_formset.management_form }}
+      <fieldset class="clinical-measurements-fieldset">
+        <legend>Mediciones clínicas <span>(opcional)</span></legend>
+        <div id="clinicalMeasurementRows"></div>
+        <button type="button" class="dashboard-reset" id="addClinicalMeasurement">Añadir medición</button>
+      </fieldset>
+      <template id="clinicalMeasurementTemplate">
+        <div class="clinical-measurement-row">
+          <label>Métrica{{ clinical_measurement_formset.empty_form.metrica }}</label>
+          <label>Valor{{ clinical_measurement_formset.empty_form.valor }}</label>
+          <span hidden>{{ clinical_measurement_formset.empty_form.DELETE }}</span>
+          <button type="button" class="dashboard-reset" data-remove-clinical-measurement>Quitar</button>
+        </div>
+      </template>
+      <button type="submit" class="dashboard-submit">Guardar evaluación</button>
+    </form>
+  </div>
+</dialog>
+
+<dialog class="doctor-form-modal" id="doctorGoalModal" aria-labelledby="doctorGoalTitle">
+  <div class="doctor-form-modal-card">
+    <header><h2 id="doctorGoalTitle">Definir objetivo</h2><button type="button" class="doctor-modal-close" data-close-doctor-modal aria-label="Cerrar formulario">×</button></header>
+    <p class="doctor-profile-context" data-doctor-profile-context hidden>Expediente de <strong data-profile-patient-name></strong> · el paciente está preseleccionado.</p>
+    <form class="dashboard-form" id="goalForm" method="post" data-action-template="{% url 'add_therapeutic_goal' 0 %}">
+      {% csrf_token %}
+      <label>Paciente<select name="patient_id" required><option value="">Selecciona un paciente</option></select></label>
+      <label>Nombre del objetivo<input name="nombre" maxlength="150" required placeholder="Recuperar movilidad"></label>
+      <label>Métrica clínica
+        <select name="metrica_catalogo" id="goalMetricSelect" required>
+          <option value="">Selecciona una métrica</option>
+          {% for metric in clinical_metric_catalog %}
+            <option value="{{ metric.pk }}" data-unit="{{ metric.unidad }}" data-direction="{{ metric.direccion_mejora }}">{{ metric.nombre }}{% if metric.unidad %} ({{ metric.unidad }}){% endif %}</option>
+          {% endfor %}
+        </select>
+        <button type="button" class="dashboard-reset" data-open-doctor-modal="doctorMetricModal">Crear métrica</button>
+      </label>
+      <label>Criterio<select name="direccion"><option value="mayor">Alcanzar o superar</option><option value="menor">Reducir hasta</option></select></label>
+      <label>Valor objetivo<input name="valor_objetivo" type="number" min="0" step="0.01" required></label>
+      <label>Unidad<input id="goalMetricUnit" type="text" readonly aria-label="Unidad de la métrica seleccionada"></label>
+      <button type="submit" class="dashboard-submit">Añadir objetivo</button>
+    </form>
+  </div>
+</dialog>
+
+<dialog class="doctor-form-modal" id="doctorMetricModal" aria-labelledby="doctorMetricTitle">
+  <div class="doctor-form-modal-card">
+    <header><h2 id="doctorMetricTitle">Crear métrica clínica</h2><button type="button" class="doctor-modal-close" data-close-doctor-modal aria-label="Cerrar formulario">×</button></header>
+    <form class="dashboard-form" id="metricForm" method="post" action="{% url 'create_metric' %}">
+      {% csrf_token %}
+      <label>Nombre<input name="nombre" maxlength="150" required></label>
+      <label>Unidad<input name="unidad" maxlength="30"></label>
+      <label>Dirección de mejora<select name="direccion_mejora"><option value="SUBE">Mejora al subir</option><option value="BAJA">Mejora al bajar</option></select></label>
+      <label>Valor mínimo (opcional)<input name="valor_min" type="number" step="0.01"></label>
+      <label>Valor máximo (opcional)<input name="valor_max" type="number" step="0.01"></label>
+      <button type="submit" class="dashboard-submit">Crear métrica</button>
+    </form>
+  </div>
+</dialog>
+
+<dialog class="doctor-form-modal" id="doctorAddPatientModal" aria-labelledby="doctorAddPatientTitle">
+  <div class="doctor-form-modal-card">
+    <header><h2 id="doctorAddPatientTitle">Añadir paciente</h2><button type="button" class="doctor-modal-close" data-close-doctor-modal aria-label="Cerrar formulario">×</button></header>
+    <form id="doctorAddPatientForm" method="post" action="{% url 'agregar_paciente' %}" class="doctor-add-patient-form">
+      {% csrf_token %}
+      <label class="existing-patient-field"><span>Asignar paciente registrado</span><select name="existing_patient_id"><option value="">Selecciona un paciente sin especialista</option>{% for available_patient in available_patients %}<option value="{{ available_patient.id }}">{{ available_patient.nombre }} · {{ available_patient.email }}{% if not available_patient.usuario_id %} · sin cuenta{% endif %}</option>{% empty %}<option value="" disabled>No hay pacientes registrados disponibles</option>{% endfor %}</select></label>
+      <p class="form-divider">O registra un paciente nuevo</p>
+      <div class="form-grid compact">
+        <label><span>Nombre</span><input type="text" name="nombre" minlength="3" data-required-for-new></label>
+        <label><span>Correo</span><input type="email" name="email" data-required-for-new></label>
+        <label><span>Teléfono</span><input type="tel" name="telefono" autocomplete="tel" placeholder="+503 2222-3333" data-required-for-new></label>
+        <label><span>Edad</span><input type="number" name="edad" min="1" max="120" step="1" data-required-for-new></label>
+        <label><span>Zona afectada</span><input type="text" name="zona_afectada" placeholder="Rodilla, hombro..." data-required-for-new></label>
+      </div>
+      <p class="doctor-add-patient-feedback" id="doctorAddPatientFeedback" role="status" aria-live="polite"></p>
+      <button type="submit" class="primary-btn">Guardar paciente</button>
+    </form>
+  </div>
+</dialog>

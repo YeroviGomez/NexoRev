@@ -1,10 +1,15 @@
 from django import forms
+from django.forms.models import BaseInlineFormSet, inlineformset_factory
 from django.utils import timezone
 from pathlib import Path
+
+from crear_cuenta.validators import normalizar_correo, normalizar_telefono, validar_edad
 
 from .models import (
     Diagnostico,
     EvaluacionClinica,
+    MedicionClinica,
+    Metrica,
     ObjetivoTerapeutico,
     PlantillaRutina,
     Sesion,
@@ -140,8 +145,24 @@ class AssignRoutineForm(forms.Form):
 
 class ProfileUpdateForm(forms.Form):
     nombre = forms.CharField(max_length=150, min_length=3, label='Nombre completo')
-    email = forms.EmailField(max_length=254, label='Correo electrónico')
-    telefono = forms.CharField(max_length=20, required=False, label='Teléfono')
+    email = forms.CharField(
+        max_length=254,
+        label='Correo electrónico',
+        error_messages={'required': 'Ingrese un correo válido.'},
+    )
+    telefono = forms.CharField(
+        max_length=32,
+        label='Teléfono',
+        error_messages={'required': 'Ingresa un teléfono válido de El Salvador.'},
+    )
+    edad = forms.CharField(
+        label='Edad',
+        error_messages={'required': 'Ingresa una edad válida.'},
+    )
+
+    def __init__(self, *args, role=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.role = role
 
     def clean_nombre(self):
         nombre = self.cleaned_data['nombre'].strip()
@@ -150,10 +171,15 @@ class ProfileUpdateForm(forms.Form):
         return nombre
 
     def clean_email(self):
-        return self.cleaned_data['email'].strip().lower()
+        return normalizar_correo(self.cleaned_data['email'])
 
     def clean_telefono(self):
-        return self.cleaned_data['telefono'].strip()
+        return normalizar_telefono(self.cleaned_data['telefono'])
+
+    def clean_edad(self):
+        if self.role not in ('paciente', 'doctor'):
+            raise forms.ValidationError('No se pudo validar la edad.')
+        return validar_edad(self.cleaned_data['edad'], self.role)
 
 
 class FotoPerfilForm(forms.Form):
@@ -413,33 +439,105 @@ class RescheduleSessionForm(forms.Form):
 class EvaluacionClinicaForm(forms.ModelForm):
     class Meta:
         model = EvaluacionClinica
-        fields = ['nivel_dolor', 'metrica', 'valor_actual', 'unidad']
+        fields = ['nivel_dolor']
         widgets = {
             'nivel_dolor': forms.NumberInput(attrs={'min': 0, 'max': 10, 'step': 1}),
-            'valor_actual': forms.NumberInput(attrs={'min': 0, 'step': '0.01'}),
         }
+
+
+class MedicionClinicaForm(forms.ModelForm):
+    class Meta:
+        model = MedicionClinica
+        fields = ['metrica', 'valor']
+        widgets = {
+            'valor': forms.NumberInput(attrs={'step': '0.01'}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['metrica'].queryset = Metrica.objects.filter(
+            es_eva=False,
+        ).order_by('nombre', 'pk')
+
+
+class BaseMedicionClinicaFormSet(BaseInlineFormSet):
+    def clean(self):
+        super().clean()
+        if any(self.errors):
+            return
+
+        seen_metric_ids = set()
+        for form in self.forms:
+            if self.can_delete and self._should_delete_form(form):
+                continue
+            metrica = form.cleaned_data.get('metrica')
+            if metrica and metrica.pk in seen_metric_ids:
+                raise forms.ValidationError(
+                    'No repitas una métrica en la misma evaluación.'
+                )
+            if metrica:
+                seen_metric_ids.add(metrica.pk)
+
+
+MedicionClinicaFormSet = inlineformset_factory(
+    EvaluacionClinica,
+    MedicionClinica,
+    form=MedicionClinicaForm,
+    formset=BaseMedicionClinicaFormSet,
+    fields=['metrica', 'valor'],
+    extra=0,
+    can_delete=True,
+)
+
+
+class MetricaForm(forms.ModelForm):
+    class Meta:
+        model = Metrica
+        fields = [
+            'nombre',
+            'unidad',
+            'direccion_mejora',
+            'valor_min',
+            'valor_max',
+        ]
+
+    def clean_nombre(self):
+        nombre = self.cleaned_data['nombre'].strip()
+        existing = Metrica.objects.filter(nombre__iexact=nombre)
+        if self.instance.pk:
+            existing = existing.exclude(pk=self.instance.pk)
+        if existing.exists():
+            raise forms.ValidationError(
+                'Ya existe una métrica con ese nombre, sin distinguir mayúsculas.'
+            )
+        return nombre
 
     def clean(self):
         cleaned_data = super().clean()
-        if bool(cleaned_data.get('metrica')) != (cleaned_data.get('valor_actual') is not None):
-            raise forms.ValidationError('Indica juntos la métrica clínica y su valor actual.')
-        if cleaned_data.get('valor_actual') is not None and not cleaned_data.get('unidad'):
-            self.add_error('unidad', 'Indica la unidad de la métrica.')
+        valor_min = cleaned_data.get('valor_min')
+        valor_max = cleaned_data.get('valor_max')
+        if valor_min is not None and valor_max is not None and valor_min > valor_max:
+            self.add_error('valor_max', 'El máximo debe ser mayor o igual que el mínimo.')
         return cleaned_data
 
 
 class ObjetivoTerapeuticoForm(forms.ModelForm):
     class Meta:
         model = ObjetivoTerapeutico
-        fields = ['nombre', 'metrica', 'direccion', 'valor_objetivo', 'unidad']
+        fields = ['nombre', 'metrica_catalogo', 'direccion', 'valor_objetivo']
         widgets = {'valor_objetivo': forms.NumberInput(attrs={'min': 0, 'step': '0.01'})}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['metrica_catalogo'].required = True
+        self.fields['metrica_catalogo'].queryset = Metrica.objects.order_by('nombre', 'pk')
 
 
 class ScheduleSessionForm(forms.ModelForm):
     objetivo_terapeutico = forms.ModelChoiceField(
         queryset=ObjetivoTerapeutico.objects.none(),
         label='Objetivo del paciente',
-        error_messages={'required': 'Selecciona uno de los objetivos del paciente.'},
+        required=False,
     )
 
     class Meta:

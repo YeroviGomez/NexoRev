@@ -16,6 +16,7 @@ from princpal.models import (
     RutinaAsignada,
     Sesion,
 )
+from princpal.clinical_metrics import goal_completion_states
 from .models import (
     AlertaDolor,
     EnvioResumenSemanal,
@@ -427,12 +428,6 @@ def _promedio_eva(valores):
     return round(sum(valores) / len(valores), 2)
 
 
-def _metrica_key(metrica, unidad):
-    if not metrica:
-        return None
-    return (metrica.strip().casefold(), unidad.strip().casefold())
-
-
 def resumen_semanal(paciente, semana_inicio, zona=None):
     zona, zona_es_respaldo = _zona_resumen_paciente(paciente, zona)
     inicio = inicio_de_semana(semana_inicio, zona)
@@ -567,41 +562,14 @@ def resumen_semanal(paciente, semana_inicio, zona=None):
         ObjetivoTerapeutico.objects.filter(
             paciente_id=paciente.pk,
             creado_en__lte=fin_utc,
-        ).order_by('pk')
+        ).select_related('metrica_catalogo').order_by('pk')
     )
-    metricas_objetivo = {
-        key
-        for key in (
-            _metrica_key(objetivo.metrica, objetivo.unidad)
-            for objetivo in objetivos
-        )
-        if key is not None
-    }
-    evaluaciones_objetivo = EvaluacionClinica.objects.filter(
-        paciente_id=paciente.pk,
-        fecha__lte=fin_utc,
-        valor_actual__isnull=False,
-    ).order_by('fecha', 'pk')
-    evaluaciones_por_metrica = {}
-    if metricas_objetivo:
-        for evaluacion in evaluaciones_objetivo:
-            key = _metrica_key(evaluacion.metrica, evaluacion.unidad)
-            if key in metricas_objetivo:
-                evaluaciones_por_metrica[key] = evaluacion
-
+    estados_objetivos = goal_completion_states(objetivos, through=fin_utc)
     detalle_objetivos = []
     for objetivo in objetivos:
-        evaluacion = evaluaciones_por_metrica.get(
-            _metrica_key(objetivo.metrica, objetivo.unidad),
-        )
-        cumplido = bool(evaluacion and (
-            evaluacion.valor_actual <= objetivo.valor_objetivo
-            if objetivo.direccion == ObjetivoTerapeutico.DIRECCION_MENOR
-            else evaluacion.valor_actual >= objetivo.valor_objetivo
-        ))
         detalle_objetivos.append({
             'nombre': objetivo.nombre,
-            'cumplido': cumplido,
+            'cumplido': estados_objetivos[objetivo.pk]['completed'],
         })
 
     return {

@@ -1,0 +1,115 @@
+<section class="app-view doctor-home-view{% if active_view == 'inicio' %} active{% endif %}" id="inicioDoctorView" data-view="inicio">
+  {% if messages %}
+    <ul class="form-alerts doctor-page-messages" role="status" aria-live="polite">
+      {% for message in messages %}<li class="{{ message.tags }}">{{ message }}</li>{% endfor %}
+    </ul>
+  {% endif %}
+  <header class="page-head section-guide-head">
+    <div>
+      <p class="dashboard-eyebrow">CONSULTA</p>
+      <h1>Tu consulta de hoy</h1>
+      <p>Organiza tus sesiones y da seguimiento a tus pacientes.</p>
+    </div>
+    <button class="section-guide-trigger" type="button" data-tutorial-view="inicio">Guía de uso</button>
+  </header>
+
+  <section class="doctor-home-summary" aria-label="Resumen de hoy">
+    <article class="doctor-home-stat"><span>Sesiones de hoy</span><strong id="doctorTodaySessions">{{ doctor_home_summary.today_sessions }}</strong></article>
+    <article class="doctor-home-stat"><span>Tickets pendientes</span><strong id="doctorPendingTickets">{{ doctor_home_summary.pending_tickets }}</strong><small>Solicitudes de cambio de sesión</small></article>
+    <article class="doctor-home-stat"><span>Sesiones sin cerrar</span><strong id="doctorOpenSessions">{{ doctor_home_summary.open_sessions }}</strong></article>
+  </section>
+
+  <section class="doctor-home-section" aria-labelledby="doctorQuickActionsTitle">
+    <header class="doctor-home-section-heading"><div><h2 id="doctorQuickActionsTitle">Acceso rápido</h2><p>Acciones para atender tu consulta.</p></div></header>
+    <div class="doctor-quick-actions">
+      <button class="quick-link" type="button" data-open-doctor-modal="doctorScheduleModal">Agendar sesión</button>
+      <button class="quick-link" type="button" data-open-doctor-modal="doctorRoutineModal">Asignar rutina</button>
+      <button class="quick-link" type="button" data-open-doctor-modal="doctorEvaluationModal">Registrar evaluación</button>
+      <button class="quick-link" type="button" data-open-doctor-modal="doctorAddPatientModal">Añadir paciente</button>
+    </div>
+  </section>
+
+  <section class="doctor-home-section" aria-labelledby="doctorRequestsTitle">
+    <header class="doctor-home-section-heading"><div><h2 id="doctorRequestsTitle">Solicitudes y alertas pendientes</h2><p>Revisa cambios de sesión, solicitudes clínicas y alertas de dolor.</p></div></header>
+    <article class="dashboard-card dashboard-table-card reschedule-requests-card" id="rescheduleRequestsCard">
+      <div class="dashboard-card-heading">
+        <div><h3>Solicitudes de cambio de sesión</h3><p>Revisa el motivo y responde con una decisión.</p></div>
+        <span class="reschedule-request-count" id="rescheduleRequestCount">{{ pending_reschedule_requests|length }} pendiente{{ pending_reschedule_requests|length|pluralize:"s" }}</span>
+      </div>
+      <div class="dashboard-table-scroll">
+        <table class="dashboard-table reschedule-requests-table">
+          <thead><tr><th>Paciente y sesión</th><th>Horario actual</th><th>Fecha solicitada</th><th>Motivo</th><th>Decisión</th></tr></thead>
+          <tbody id="dashboardRescheduleRequests"></tbody>
+        </table>
+        <p class="dashboard-empty" id="dashboardRescheduleRequestsEmpty" hidden>No hay solicitudes pendientes de cambio de sesión.</p>
+      </div>
+    </article>
+
+    <article class="panel diagnostic-requests-panel" data-review-url="{% url 'review_diagnostic_modification_request' 0 %}">
+      <div class="diagnostic-requests-heading"><div><p class="diagnostic-requests-eyebrow">CONTROL CLÍNICO</p><h3>Solicitudes de modificación de diagnóstico</h3></div><span class="diagnostic-request-count">{{ diagnostic_modification_requests|slice:":5"|length }} solicitud{{ diagnostic_modification_requests|slice:":5"|length|pluralize:"es" }}</span></div>
+      {% if diagnostic_modification_requests %}
+        <div class="diagnostic-request-list">
+          {% for request in diagnostic_modification_requests|slice:":5" %}
+            <article class="diagnostic-request-card is-{{ request.status }}" data-diagnostic-request-id="{{ request.id }}">
+              <div class="diagnostic-request-card-header"><div class="diagnostic-request-identity"><strong>{{ request.patient }}</strong><time>{{ request.created_at }}</time></div><span class="diagnostic-request-status-badge is-{{ request.status }}">{{ request.status_display }}</span></div>
+              <div class="diagnostic-request-details"><p><span>Zona afectada</span><strong>{{ request.diagnosis_zone|default:"Sin zona" }}</strong></p><p><span>Dolor registrado</span><strong>{{ request.diagnosis_pain }}/10</strong></p></div>
+              {% if request.reason %}<p class="diagnostic-request-motive"><strong>Motivo</strong>{{ request.reason }}</p>{% endif %}
+              {% if request.response %}<p class="diagnostic-request-motive"><strong>Respuesta</strong>{{ request.response }}</p>{% endif %}
+              {% if request.status == 'pendiente' %}<div class="diagnostic-request-actions"><button type="button" class="diagnostic-request-approve" data-diagnostic-request-action="aprobar" data-diagnostic-request-id="{{ request.id }}">Aceptar modificación</button><button type="button" class="diagnostic-request-reject" data-diagnostic-request-action="rechazar" data-diagnostic-request-id="{{ request.id }}">Rechazar</button></div>{% endif %}
+            </article>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="diagnostic-request-empty"><div><strong>Todo al día</strong><p>No hay solicitudes de modificación de diagnóstico.</p></div></div>
+      {% endif %}
+    </article>
+
+    <article class="dashboard-card dashboard-table-card pain-alerts-card" id="painAlertsCard"
+      data-alerts-url="{% url 'notif_alertas' %}"
+      data-alert-view-url="{% url 'notif_alerta_vista' 0 %}"
+      data-alert-attend-url="{% url 'notif_alerta_atendida' 0 %}"
+      data-time-zone="{{ usuario.zona_horaria }}">
+      <div class="dashboard-card-heading"><div><h3>Alertas de dolor</h3><p>Alertas recientes de tus pacientes. Las fechas se muestran en tu zona horaria.</p></div><span class="pain-alert-new-count" id="painAlertNewCount" aria-label="Alertas nuevas">0 nuevas</span></div>
+      <div class="dashboard-filters pain-alert-filters" aria-label="Filtros de alertas de dolor">
+        <label for="painAlertStateFilter">Estado<select id="painAlertStateFilter"><option value="">Todos los estados</option><option value="nueva">Nueva</option><option value="vista">Vista</option><option value="atendida">Atendida</option></select></label>
+        <label for="painAlertPatientFilter">Paciente<select id="painAlertPatientFilter"><option value="">Todos los pacientes</option></select></label>
+        <label for="painAlertDateFrom">Desde<input id="painAlertDateFrom" type="date"></label>
+        <label for="painAlertDateTo">Hasta<input id="painAlertDateTo" type="date"></label>
+        <button type="button" class="dashboard-reset" id="painAlertReset">Limpiar filtros</button>
+      </div>
+      <p class="pain-alert-status" id="painAlertStatus" role="status" aria-live="polite">Cargando alertas de dolor…</p>
+      <p class="dashboard-empty" id="painAlertEmpty" hidden>No hay alertas que coincidan con los filtros.</p>
+      <div class="dashboard-table-scroll pain-alert-table-scroll" tabindex="0" aria-label="Tabla de alertas de dolor; desplázate horizontalmente si es necesario">
+        <table class="dashboard-table pain-alert-table"><thead><tr><th scope="col">Paciente</th><th scope="col">Fecha (zona del médico)</th><th scope="col">EVA</th><th scope="col">Regla</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead><tbody id="painAlertRows"></tbody></table>
+      </div>
+      <nav class="pain-alert-pagination" aria-label="Paginación de alertas de dolor"><button type="button" class="dashboard-reset" id="painAlertPrevious" disabled>Anterior</button><span id="painAlertPageStatus" role="status" aria-live="polite">Página 1 de 1</span><button type="button" class="dashboard-reset" id="painAlertNext" disabled>Siguiente</button></nav>
+    </article>
+  </section>
+
+  <section class="doctor-home-section" aria-labelledby="doctorSessionsTitle">
+    <header class="doctor-home-section-heading"><div><h2 id="doctorSessionsTitle">Sesiones programadas</h2><p>Las sesiones vencidas sin cerrar aparecen primero. Actualiza su estado al terminar la atención.</p></div></header>
+    <article class="dashboard-card dashboard-table-card" id="dashboardPendingSessionsCard">
+      <div class="dashboard-table-scroll"><table class="dashboard-table"><thead><tr><th scope="col">Paciente</th><th scope="col">Sesión</th><th scope="col">Fecha</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead><tbody id="dashboardPendingSessions"></tbody></table><p class="dashboard-empty" id="dashboardSessionsEmpty" hidden>No hay sesiones programadas.</p></div>
+    </article>
+  </section>
+
+  <section class="doctor-home-section" aria-labelledby="doctorFeedbackTitle">
+    <header class="doctor-home-section-heading"><div><h2 id="doctorFeedbackTitle">Retroalimentación de rutinas</h2><p>Las cinco respuestas más recientes de tus pacientes.</p></div><a class="dashboard-manage-link" href="#rutinas" data-nav="rutinas">Ver todas</a></header>
+    <article class="dashboard-card dashboard-table-card"><div class="dashboard-table-scroll"><table class="dashboard-table routine-feedback-table"><thead><tr><th scope="col">Paciente</th><th scope="col">Rutina</th><th scope="col">Fecha</th><th scope="col">Dolor</th><th scope="col">Dificultad</th><th scope="col">Comentario</th></tr></thead><tbody id="homeRoutineFeedback"></tbody></table><p class="dashboard-empty" id="homeRoutineFeedbackEmpty" hidden>Aún no hay retroalimentación de rutinas.</p></div></article>
+  </section>
+
+  <section class="doctor-home-section" aria-labelledby="doctorPatientsTitle">
+    <header class="doctor-home-section-heading doctor-patients-heading">
+      <div><h2 id="doctorPatientsTitle">Pacientes asignados</h2><p id="doctorFilterStatus" aria-live="polite">Mostrando todos los pacientes</p></div>
+      <div class="doctor-filters">
+        <label><span>Etapa</span><select id="doctorPatientFilter" aria-label="Filtrar pacientes por etapa"><option value="all">Todas</option><option value="inicial">Inicial</option><option value="en_proceso">En proceso</option><option value="avanzado">Avanzado</option><option value="finalizado">Finalizado</option></select></label>
+        <label><span>Ordenar por</span><select id="doctorPatientSort" aria-label="Ordenar pacientes"><option value="avance_desc">Progreso: mayor a menor</option><option value="avance_asc">Progreso: menor a mayor</option><option value="sesiones_desc">Sesiones realizadas</option><option value="ultima_sesion_desc">Última sesión</option><option value="nombre_asc">Nombre: A-Z</option><option value="nombre_desc">Nombre: Z-A</option><option value="edad_desc">Edad: mayor a menor</option><option value="edad_asc">Edad: menor a mayor</option></select></label>
+      </div>
+    </header>
+    <div class="patients-list" id="doctorPatientsList" aria-live="polite"></div>
+    <p class="empty-state" id="doctorPatientsEmpty" hidden>Todavía no tienes pacientes asignados.</p>
+  </section>
+
+  {{ dashboard_patients|json_script:"dashboard-patient-data" }}
+  {{ pending_reschedule_requests|json_script:"dashboard-reschedule-request-data" }}
+</section>

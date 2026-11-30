@@ -1,7 +1,7 @@
 /* Punto de entrada de estilos de la aplicación principal. */
 @import url("base.css?v=3");
 @import url("layout.css?v=2");
-@import url("home.css?v=12");
+@import url("home.css?v=13");
 @import url("videos.css?v=16");
 @import url("historial.css?v=5");
 @import url("perfil.css?v=9");
@@ -11,10 +11,11 @@
 @import url("responsive.css");
 @import url("dark-mode.css?v=18");
 @import url("calendario.css?v=7");
-@import url("dashboard.css?v=10");
+@import url("dashboard.css?v=13");
 @import url("preguntas-seguridad.css?v=1");
 @import url("mi-progreso.css?v=3");
 @import url("recordatorios.css?v=1");
+@import url("princpal/css/submit-lock.css?v=2");
 
 .app-feedback-toast {
   position: fixed;

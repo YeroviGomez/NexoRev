@@ -25,7 +25,7 @@
         </svg>
         <span>Dashboard</span>
       </a>
-      <a class="sidebar-link" href="#rutinas" data-nav="rutinas">
+      <a class="sidebar-link{% if active_view == 'rutinas' %} active{% endif %}" href="#rutinas" data-nav="rutinas"{% if active_view == 'rutinas' %} aria-current="page"{% endif %}>
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 5h16v14H4zM8 9h8M8 13h5" />
           <path d="m16 16 2 2 4-5" />

@@ -1,0 +1,10 @@
+<form class="dashboard-form" id="sessionForm" method="post" data-action-template="{% url 'schedule_session' 0 %}">
+  {% csrf_token %}
+  <label>Paciente<select name="patient_id" required><option value="">Selecciona un paciente</option></select></label>
+  <label>Fecha y hora<input name="fecha" type="datetime-local" required></label>
+  <label>Objetivo del paciente<select name="objetivo_terapeutico" disabled><option value="">Primero selecciona un paciente</option></select></label>
+  <label>Duración (minutos)<input name="duracion_minutos" type="number" min="1" value="45" required></label>
+  <label>Enlace de videollamada o ubicación<input name="enlace_ubicacion" maxlength="500" placeholder="Enlace o dirección (opcional)"></label>
+  <label class="dashboard-form-wide">Nota opcional del objetivo<textarea name="nota_objetivo" rows="2" placeholder="Indicaciones para esta sesión"></textarea></label>
+  <button type="submit" class="dashboard-submit">Agendar sesión</button>
+</form>

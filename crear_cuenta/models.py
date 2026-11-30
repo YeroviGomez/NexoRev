@@ -66,6 +66,7 @@ class Usuario(models.Model):
     email = models.EmailField('correo electrónico', unique=True)
     nombre = models.CharField('nombre completo', max_length=150)
     telefono = models.CharField('teléfono', max_length=20, blank=True)
+    edad = models.PositiveSmallIntegerField('edad', null=True, blank=True)
     foto_perfil = models.ImageField('foto de perfil', upload_to='perfiles/', null=True, blank=True)
     password = models.CharField('contraseña', max_length=128)
     is_active = models.BooleanField('activo', default=True)

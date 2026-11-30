@@ -215,52 +215,49 @@
   });
   uploadForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const submitButton = uploadForm.querySelector('[type="submit"]');
-    submitButton.disabled = true;
-    submitButton.setAttribute('aria-busy', 'true');
+    if (!uploadForm.reportValidity()) return;
     uploadMessage.textContent = 'Cargando video...';
-    try {
-      const response = await fetch(uploadForm.action, {
-        method: 'POST',
-        body: new FormData(uploadForm),
-        headers: { 'X-Requested-With': 'XMLHttpRequest' },
-      });
-      const data = await response.json();
-      if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo cargar el video.');
-      uploadForm.reset();
-      removeVideoButton?.click();
-      removeThumbnailButton?.click();
-      const currentResults = document.getElementById('videoResults');
-      const refreshUrl = currentResults?.dataset.refreshUrl;
-      if (!currentResults || !refreshUrl) throw new Error('El video se guardó, pero no se pudo actualizar la biblioteca.');
-      const cardResponse = await fetch(`${refreshUrl}?video_id=${encodeURIComponent(data.catalog_video_id)}`, {
-          headers: { 'HX-Request': 'true' },
-          cache: 'no-store',
+    await window.NexoSubmitLock.withLock(uploadForm, async () => {
+      try {
+        const response = await fetch(uploadForm.action, {
+          method: 'POST',
+          body: new FormData(uploadForm),
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
         });
-      if (!cardResponse.ok) throw new Error('El video se guardó, pero no se pudo actualizar la biblioteca.');
-      const html = await cardResponse.text();
-      const refreshedCard = new DOMParser()
-        .parseFromString(html, 'text/html')
-        .querySelector('.video-card');
-      if (!refreshedCard) throw new Error('El video se guardó, pero la respuesta de la biblioteca no es válida.');
-      const videoGrid = currentResults.querySelector('.video-grid');
-      const alreadyListed = [...currentResults.querySelectorAll('.routine-button[data-video-id]')]
-        .some((button) => button.dataset.videoId === data.catalog_video_id);
-      if (!alreadyListed) {
-        videoGrid?.prepend(refreshedCard);
-        currentResults.dispatchEvent(new CustomEvent('htmx:afterSwap', {
-          bubbles: true,
-          detail: { target: currentResults },
-        }));
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo cargar el video.');
+        uploadForm.reset();
+        removeVideoButton?.click();
+        removeThumbnailButton?.click();
+        const currentResults = document.getElementById('videoResults');
+        const refreshUrl = currentResults?.dataset.refreshUrl;
+        if (!currentResults || !refreshUrl) throw new Error('El video se guardó, pero no se pudo actualizar la biblioteca.');
+        const cardResponse = await fetch(`${refreshUrl}?video_id=${encodeURIComponent(data.catalog_video_id)}`, {
+            headers: { 'HX-Request': 'true' },
+            cache: 'no-store',
+          });
+        if (!cardResponse.ok) throw new Error('El video se guardó, pero no se pudo actualizar la biblioteca.');
+        const html = await cardResponse.text();
+        const refreshedCard = new DOMParser()
+          .parseFromString(html, 'text/html')
+          .querySelector('.video-card');
+        if (!refreshedCard) throw new Error('El video se guardó, pero la respuesta de la biblioteca no es válida.');
+        const videoGrid = currentResults.querySelector('.video-grid');
+        const alreadyListed = [...currentResults.querySelectorAll('.routine-button[data-video-id]')]
+          .some((button) => button.dataset.videoId === data.catalog_video_id);
+        if (!alreadyListed) {
+          videoGrid?.prepend(refreshedCard);
+          currentResults.dispatchEvent(new CustomEvent('htmx:afterSwap', {
+            bubbles: true,
+            detail: { target: currentResults },
+          }));
+        }
+        uploadMessage.textContent = 'Video cargado y biblioteca actualizada.';
+        window.showSuccess?.('Video cargado', 'Se agregó a la biblioteca sin recargar la página.');
+      } catch (error) {
+        uploadMessage.textContent = error instanceof Error ? error.message : String(error);
+        window.showAlert?.('No se pudo actualizar la biblioteca', uploadMessage.textContent);
       }
-      uploadMessage.textContent = 'Video cargado y biblioteca actualizada.';
-      window.showSuccess?.('Video cargado', 'Se agregó a la biblioteca sin recargar la página.');
-    } catch (error) {
-      uploadMessage.textContent = error instanceof Error ? error.message : String(error);
-      window.showAlert?.('No se pudo actualizar la biblioteca', uploadMessage.textContent);
-    } finally {
-      submitButton.disabled = false;
-      submitButton.removeAttribute('aria-busy');
-    }
+    }, { label: 'Cargando…' });
   });
 </script>

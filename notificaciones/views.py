@@ -658,7 +658,7 @@ def reporte_semanal(request):
         semana_inicio = inicio_de_semana(fecha_semana, zona_doctor)
     else:
         hoy_doctor = timezone.localdate(timezone=zona_doctor)
-        semana_inicio = inicio_de_semana(hoy_doctor, zona_doctor) - timedelta(days=7)
+        semana_inicio = inicio_de_semana(hoy_doctor, zona_doctor)
 
     ids_solicitados = [
         valor

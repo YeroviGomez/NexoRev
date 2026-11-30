@@ -8,8 +8,6 @@
   const statusFilter = byId('dashboardStatusFilter');
   const dateFrom = byId('dashboardDateFrom');
   const dateTo = byId('dashboardDateTo');
-  const sortSelect = byId('dashboardSort');
-  const patientRows = byId('dashboardPatientRows');
   const pendingRows = byId('dashboardPendingSessions');
   const rescheduleRows = byId('dashboardRescheduleRequests');
   const rescheduleEmpty = byId('dashboardRescheduleRequestsEmpty');
@@ -83,7 +81,7 @@
     const records = patient.evaluations.length
       ? patient.evaluations
       : patient.diagnosisPain !== null && patient.diagnosisDate
-        ? [{ date: patient.diagnosisDate, pain: patient.diagnosisPain, metric: '', value: null, unit: '' }]
+        ? [{ date: patient.diagnosisDate, pain: patient.diagnosisPain, metric: '', value: null, unit: '', measurements: [] }]
         : [];
     return records.filter((record) => withinDateRange(record.date));
   };
@@ -103,9 +101,8 @@
     }));
 
   const currentGoalValue = (patient, goal) => patient.visibleEvaluations
-    .filter((evaluation) => evaluation.metric.trim().toLocaleLowerCase('es-SV') === goal.metric.trim().toLocaleLowerCase('es-SV')
-      && evaluation.value !== null
-      && evaluation.unit.trim().toLocaleLowerCase('es-SV') === goal.unit.trim().toLocaleLowerCase('es-SV'))
+    .flatMap((evaluation) => evaluation.measurements || [])
+    .filter((measurement) => Number(measurement.metricId) === Number(goal.metricId))
     .at(-1);
 
   const goalResults = (records) => records.flatMap((patient) => patient.visibleGoals.map((goal) => {
@@ -171,19 +168,20 @@
     const selectedRecord = patients.find((patient) => String(patient.id) === patientId);
     const goals = selectedRecord?.goals || [];
     goalSelect.replaceChildren(new Option(
-      goals.length ? 'Selecciona un objetivo' : 'Este paciente aún no tiene objetivos',
+      selectedRecord ? 'Sin objetivo específico' : 'Primero selecciona un paciente',
       '',
     ));
     goals.forEach((goal) => goalSelect.add(new Option(goal.name, String(goal.id))));
-    goalSelect.disabled = goals.length === 0;
+    goalSelect.disabled = !selectedRecord;
   };
 
-  const setProfilePatient = (patientId, patientName) => {
+  const setProfilePatient = (patientId, patientName = '') => {
     profilePatientId = patientId || '';
-    const context = byId('dashboardProfileContext');
-    context.hidden = !profilePatientId;
-    byId('dashboardProfilePatientName').textContent = patientName || '';
     root.classList.toggle('has-locked-profile-patient', Boolean(profilePatientId));
+    document.querySelectorAll('[data-doctor-profile-context]').forEach((context) => {
+      context.hidden = !profilePatientId;
+      context.querySelector('[data-profile-patient-name]').textContent = patientName;
+    });
     updateSelectOptions();
     document.querySelectorAll('.dashboard-form [name="patient_id"]').forEach((select) => {
       select.dispatchEvent(new Event('change'));
@@ -194,18 +192,6 @@
     setProfilePatient(event.detail.patientId, event.detail.patientName);
   });
   document.addEventListener('patient-profile-exit', () => setProfilePatient('', ''));
-  document.addEventListener('patient-profile-action', (event) => {
-    if (!profilePatientId) return;
-    document.querySelector(`[data-nav="dashboard"]`)?.click();
-    const form = byId(event.detail.formName);
-    form?.scrollIntoView({
-      behavior: document.documentElement.dataset.motion === 'off' ? 'auto' : 'smooth',
-      block: 'center',
-    });
-    form?.querySelector('input:not([type="hidden"]), select:not([name="patient_id"]), textarea')?.focus({
-      preventScroll: true,
-    });
-  });
   byId('dashboardProfileUnlock')?.addEventListener('click', () => {
     setProfilePatient('', '');
   });
@@ -356,7 +342,7 @@
       svg.append(svgElement('text', { x: width / 2, y: height / 2, 'text-anchor': 'middle', class: 'chart-empty-label' }, 'Agrega objetivos y evaluaciones clínicas para comparar'));
       return;
     }
-    goals.forEach(({ patient, goal, current }, index) => {
+    goals.forEach(({ patient, goal, current, completed }, index) => {
       const y = top + index * rowHeight;
       const currentValue = current ? current.value : 0;
       const ratio = goal.target > 0 ? currentValue / goal.target
@@ -364,7 +350,6 @@
       const maxRatio = Math.max(ratio, 1);
       const scaledTargetWidth = plotWidth / maxRatio;
       const scaledCurrentWidth = Math.min(ratio, maxRatio) * scaledTargetWidth;
-      const completed = current && (goal.direction === 'menor' ? currentValue <= goal.target : currentValue >= goal.target);
       const currentColor = completed ? '#16a477' : '#f59e0b';
       svg.append(
         svgElement('text', { x: labelWidth - 12, y: y + 20, 'text-anchor': 'end', class: 'chart-row-label' }, `${patient.name} · ${goal.name}`),
@@ -378,70 +363,18 @@
     });
   };
 
-  const renderTable = (records, goals) => {
-    patientRows.replaceChildren();
-    const sorted = [...records];
-    const isSessionDue = (session) => new Date(session.scheduledDate || session.date) <= new Date();
-    const attendanceSessions = (patient) => patient.visibleSessions.filter(isSessionDue);
-    const lastCompletedDate = (patient) => attendanceSessions(patient)
-      .filter((session) => session.completed)
-      .reduce((latest, session) => !latest || session.date > latest ? session.date : latest, '');
-    const sessionCounts = (patient) => attendanceSessions(patient).reduce(
-      (count, session) => count + Number(session.completed),
-      0,
-    );
-    const sortValue = sortSelect.value;
-    sorted.sort((left, right) => {
-      if (sortValue === 'progress_asc') return (left.visibleProgress ?? 101) - (right.visibleProgress ?? 101)
-        || left.name.localeCompare(right.name, 'es');
-      if (sortValue === 'sessions_desc') return sessionCounts(right) - sessionCounts(left) || left.name.localeCompare(right.name, 'es');
-      if (sortValue === 'sessions_asc') return sessionCounts(left) - sessionCounts(right) || left.name.localeCompare(right.name, 'es');
-      if (sortValue === 'last_session_desc') return lastCompletedDate(right).localeCompare(lastCompletedDate(left))
-        || left.name.localeCompare(right.name, 'es');
-      return (right.visibleProgress ?? -1) - (left.visibleProgress ?? -1) || left.name.localeCompare(right.name, 'es');
-    });
-
-    const latestPain = (patient) => patient.visibleEvaluations.at(-1);
-    sorted.forEach((patient) => {
-      const completed = sessionCounts(patient);
-      const total = attendanceSessions(patient).length;
-      const lastSession = lastCompletedDate(patient);
-      const pain = latestPain(patient);
-      const row = document.createElement('tr');
-      const name = document.createElement('th');
-      name.scope = 'row';
-      name.textContent = patient.name;
-      const progress = document.createElement('td');
-      const progressWrap = document.createElement('div');
-      progressWrap.className = 'table-progress';
-      const track = document.createElement('span');
-      track.className = 'table-progress-track';
-      const fill = document.createElement('span');
-      fill.className = 'table-progress-fill';
-      fill.style.width = `${Math.min(100, patient.visibleProgress ?? 0)}%`;
-      track.append(fill);
-      const percent = document.createElement('strong');
-      percent.textContent = patient.visibleProgress === null ? 'Sin registro' : `${patient.visibleProgress}%`;
-      progressWrap.append(track, percent);
-      progress.append(progressWrap);
-      const painCell = document.createElement('td');
-      painCell.textContent = pain ? `${pain.pain} / 10` : 'Sin registro';
-      if (pain) painCell.className = pain.pain >= 7 ? 'pain-critical' : pain.pain >= 4 ? 'pain-warning' : 'pain-positive';
-      const sessions = document.createElement('td');
-      sessions.textContent = `${completed} / ${total}`;
-      const last = document.createElement('td');
-      last.textContent = lastSession ? formatDate(lastSession) : 'Sin sesiones realizadas';
-      row.append(name, progress, painCell, sessions, last);
-      patientRows.append(row);
-    });
-
-    const pending = records.flatMap((patient) => patient.visibleSessions
+  const renderPendingSessions = (records) => {
+    if (!pendingRows) return;
+    const now = Date.now();
+    const pending = records.flatMap((patient) => (patient.sessions || [])
       .filter((session) => session.status === 'programada')
-      .map((session) => ({ patient, session })))
-      .sort((left, right) => left.session.scheduledDate.localeCompare(right.session.scheduledDate));
+      .map((session) => ({ patient, session, overdue: new Date(session.scheduledDate).getTime() < now })))
+      .sort((left, right) => Number(right.overdue) - Number(left.overdue)
+        || left.session.scheduledDate.localeCompare(right.session.scheduledDate));
     pendingRows.replaceChildren();
-    pending.forEach(({ patient, session }) => {
+    pending.forEach(({ patient, session, overdue }) => {
       const row = document.createElement('tr');
+      if (overdue) row.classList.add('session-row-overdue');
       const patientName = document.createElement('th');
       patientName.scope = 'row';
       patientName.textContent = patient.name;
@@ -450,12 +383,13 @@
       const date = document.createElement('td');
       date.textContent = formatDateTime(session.scheduledDate);
       const status = document.createElement('td');
-      status.textContent = 'Programada';
+      status.textContent = overdue ? 'Vencida sin cerrar · Programada' : 'Programada';
       const actionCell = document.createElement('td');
       const form = document.createElement('form');
       form.method = 'post';
       form.action = root.dataset.completeUrl.replace('/0/', `/${session.id}/`);
       form.className = 'session-complete-form';
+      form.dataset.sessionId = String(session.id);
       const csrf = document.createElement('input');
       csrf.type = 'hidden';
       csrf.name = 'csrfmiddlewaretoken';
@@ -470,54 +404,55 @@
         button.textContent = label;
         form.append(button);
       };
-      if (new Date(session.scheduledDate) <= new Date()) {
+      if (overdue) {
         addStatusButton('completada', 'Marcar completada');
         addStatusButton('no_asistio', 'No asistió');
       }
-      if (session.status === 'programada') {
-        addStatusButton('cancelada', 'Cancelar');
-      }
+      addStatusButton('cancelada', 'Cancelar');
       actionCell.append(form);
       row.append(patientName, objective, date, status, actionCell);
       pendingRows.append(row);
     });
-    byId('dashboardEmpty').hidden = sorted.length > 0;
-    byId('dashboardSessionsEmpty').hidden = pending.length > 0;
-    byId('dashboardPatientCount').textContent = `${sorted.length} ${sorted.length === 1 ? 'paciente' : 'pacientes'}`;
+    const empty = byId('dashboardSessionsEmpty');
+    if (empty) empty.hidden = pending.length > 0;
   };
 
   const renderRoutineFeedback = (records) => {
-    const tbody = byId('dashboardRoutineFeedback');
-    const empty = byId('dashboardRoutineFeedbackEmpty');
-    if (!tbody || !empty) return;
-    const feedback = records.flatMap((patient) => (patient.routineFeedback || [])
-      .filter((item) => withinDateRange(item.date))
+    const recentBody = byId('homeRoutineFeedback');
+    const recentEmpty = byId('homeRoutineFeedbackEmpty');
+    const allBody = byId('dashboardRoutineFeedback');
+    const allEmpty = byId('dashboardRoutineFeedbackEmpty');
+    const feedback = patients.flatMap((patient) => (patient.routineFeedback || [])
       .map((item) => ({ ...item, patientName: patient.name })))
       .sort((left, right) => right.date.localeCompare(left.date));
-    tbody.replaceChildren();
-    feedback.forEach((item) => {
-      const row = document.createElement('tr');
-      [
-        item.patientName,
-        item.routine,
-        item.dateDisplay,
-        item.pain === null ? '—' : `${item.pain} / 10`,
-        item.difficulty || '—',
-        item.comment || '—',
-      ].forEach((value, index) => {
-        const cell = index === 0 ? document.createElement('th') : document.createElement('td');
-        if (index === 0) cell.scope = 'row';
-        cell.textContent = value;
-        row.append(cell);
+    const appendRows = (tbody, items) => {
+      if (!tbody) return;
+      tbody.replaceChildren();
+      items.forEach((item) => {
+        const row = document.createElement('tr');
+        [item.patientName, item.routine, item.dateDisplay, item.pain === null ? '—' : `${item.pain} / 10`,
+          item.difficulty || '—', item.comment || '—'].forEach((value, index) => {
+          const cell = index === 0 ? document.createElement('th') : document.createElement('td');
+          if (index === 0) cell.scope = 'row';
+          cell.textContent = value;
+          row.append(cell);
+        });
+        tbody.append(row);
       });
-      tbody.append(row);
-    });
-    empty.hidden = feedback.length > 0;
+    };
+    appendRows(recentBody, feedback.slice(0, 5));
+    appendRows(allBody, feedback);
+    if (recentEmpty) recentEmpty.hidden = feedback.length > 0;
+    if (allEmpty) allEmpty.hidden = feedback.length > 0;
   };
 
   const renderRescheduleRequests = () => {
     if (!rescheduleRows || !rescheduleEmpty) return;
     rescheduleRows.replaceChildren();
+    const requestCount = byId('rescheduleRequestCount');
+    if (requestCount) {
+      requestCount.textContent = `${rescheduleRequests.length} pendiente${rescheduleRequests.length === 1 ? '' : 's'}`;
+    }
     rescheduleRequests.forEach((request) => {
       const row = document.createElement('tr');
       const patientCell = document.createElement('th');
@@ -587,7 +522,7 @@
 
   document.addEventListener('click', async (event) => {
     const button = event.target.closest('button[data-request-action]');
-    if (!button || !button.closest('#dashboardView, #doctorRecordView')) return;
+    if (!button || !button.closest('#inicioDoctorView, #doctorRecordView')) return;
     const controls = button.closest('.reschedule-review-actions');
     const alternative = controls.querySelector('input[type="datetime-local"]');
     const responseInput = controls.querySelector('input[type="text"]');
@@ -595,49 +530,49 @@
       alternative.focus();
       return;
     }
-    button.disabled = true;
     const body = new URLSearchParams({
       accion: button.dataset.requestAction,
       respuesta: responseInput.value,
       fecha_alternativa: alternative.value,
     });
-    try {
-      const url = root.dataset.rescheduleReviewUrl
-        .replace('/0/revisar/', `/${button.dataset.requestId}/revisar/`);
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'X-CSRFToken': document.querySelector('meta[name="csrf-token"]')?.content || '',
-          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-        },
-        body,
-      });
-      const data = await response.json();
-      if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo actualizar la solicitud.');
-      window.dispatchEvent(new CustomEvent('calendar-reschedule-updated', {
-        detail: {
-          requestId: data.request_id || button.dataset.requestId,
-          status: data.status,
-          statusDisplay: data.status_display,
-          alternativeDate: data.alternative_date,
-          sessionDateLocal: data.session_date_local,
-          sessionDateDisplay: data.session_date_display,
-        },
-      }));
-      window.showSuccess(
-        button.dataset.requestAction === 'proponer' ? 'Fecha propuesta' : 'Solicitud revisada',
-        button.dataset.requestAction === 'proponer'
-          ? 'El paciente verá la nueva propuesta cuando consulte su cuenta.'
-          : data.status_display,
-      );
-      if (!await refreshDashboardData()) {
-        window.showAlert('Solicitud actualizada', 'El tablero no pudo actualizarse todavía.');
+    await window.NexoSubmitLock.withLock(button, async () => {
+      try {
+        const url = root.dataset.rescheduleReviewUrl
+          .replace('/0/revisar/', `/${button.dataset.requestId}/revisar/`);
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'X-CSRFToken': document.querySelector('meta[name="csrf-token"]')?.content || '',
+            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+          },
+          body,
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo actualizar la solicitud.');
+        window.dispatchEvent(new CustomEvent('calendar-reschedule-updated', {
+          detail: {
+            requestId: data.request_id || button.dataset.requestId,
+            status: data.status,
+            statusDisplay: data.status_display,
+            alternativeDate: data.alternative_date,
+            sessionDateLocal: data.session_date_local,
+            sessionDateDisplay: data.session_date_display,
+          },
+        }));
+        window.showSuccess(
+          button.dataset.requestAction === 'proponer' ? 'Fecha propuesta' : 'Solicitud revisada',
+          button.dataset.requestAction === 'proponer'
+            ? 'El paciente verá la nueva propuesta cuando consulte su cuenta.'
+            : data.status_display,
+        );
+        if (!await refreshDashboardData()) {
+          window.showAlert('Solicitud actualizada', 'El tablero no pudo actualizarse todavía.');
+        }
+        await window.refreshDoctorPatientRecord?.(data.patient_id);
+      } catch (error) {
+        window.showAlert('No se pudo actualizar la solicitud', error instanceof Error ? error.message : String(error));
       }
-      await window.refreshDoctorPatientRecord?.(data.patient_id);
-    } catch (error) {
-      button.disabled = false;
-      window.showAlert('No se pudo actualizar la solicitud', error instanceof Error ? error.message : String(error));
-    }
+    }, { label: 'Guardando…' });
   });
 
   const render = () => {
@@ -672,8 +607,8 @@
     drawDonut('sessionsChart', 'sessionsLegend', completedSessions, dueSessions.length, 'Atendidas', 'Programadas vencidas');
     drawProgressChart(records);
     drawComparisonChart(goals);
-    renderTable(records, goals);
-    renderRoutineFeedback(records);
+    renderPendingSessions(patients);
+    renderRoutineFeedback(patients);
     renderRescheduleRequests();
   };
 
@@ -863,31 +798,34 @@
         || !duration.reportValidity()) return;
     }
 
-    try {
-      const response = await fetch(routineForm.action, {
-        method: 'POST',
-        headers: { Accept: 'application/json' },
-        body: new FormData(routineForm),
-      });
-      const data = await response.json();
-      if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo asignar la rutina.');
-      const assignedPatientId = routineForm.elements.namedItem('patient_id').value;
-      routineForm.reset();
-      routineTemplateSelect.dispatchEvent(new Event('change'));
-      updateScheduleSummary();
-      updateRoutineAction();
-      window.showSuccess('Rutina asignada', data.message);
-      await window.refreshDoctorHistory?.();
-      if (!await refreshDashboardData()) {
-        window.showAlert('Rutina asignada', 'La rutina se guardó, pero el tablero no pudo actualizarse todavía.');
+    await window.NexoSubmitLock.withLock(routineForm, async () => {
+      try {
+        const response = await fetch(routineForm.action, {
+          method: 'POST',
+          headers: { Accept: 'application/json' },
+          body: new FormData(routineForm),
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo asignar la rutina.');
+        const assignedPatientId = routineForm.elements.namedItem('patient_id').value;
+        routineForm.reset();
+        routineTemplateSelect.dispatchEvent(new Event('change'));
+        updateScheduleSummary();
+        updateRoutineAction();
+        window.showSuccess('Rutina asignada', data.message);
+        document.dispatchEvent(new CustomEvent('doctor-form-saved', { detail: { formId: 'routineForm' } }));
+        await window.refreshDoctorHistory?.();
+        if (!await refreshDashboardData()) {
+          window.showAlert('Rutina asignada', 'La rutina se guardó, pero el tablero no pudo actualizarse todavía.');
+        }
+        await window.refreshDoctorPatientRecord?.(assignedPatientId);
+      } catch (error) {
+        assignmentMessage.textContent = error instanceof Error ? error.message : String(error);
+        assignmentMessage.classList.add('is-error');
+        assignmentMessage.hidden = false;
+        window.showAlert('No se pudo asignar la rutina', assignmentMessage.textContent);
       }
-      await window.refreshDoctorPatientRecord?.(assignedPatientId);
-    } catch (error) {
-      assignmentMessage.textContent = error instanceof Error ? error.message : String(error);
-      assignmentMessage.classList.add('is-error');
-      assignmentMessage.hidden = false;
-      window.showAlert('No se pudo asignar la rutina', assignmentMessage.textContent);
-    }
+    }, { label: 'Asignando…' });
   });
 
   const templateForm = byId('routineTemplateForm');
@@ -936,13 +874,12 @@
   });
   templateCancelButton.addEventListener('click', clearTemplateEditor);
 
-  [patientFilter, statusFilter, dateFrom, dateTo, sortSelect].forEach((filter) => filter.addEventListener('change', render));
+  [patientFilter, statusFilter, dateFrom, dateTo].forEach((filter) => filter.addEventListener('change', render));
   byId('dashboardReset').addEventListener('click', () => {
     patientFilter.value = 'all';
     statusFilter.value = 'all';
     dateFrom.value = '';
     dateTo.value = '';
-    sortSelect.value = 'progress_desc';
     render();
   });
 
@@ -950,6 +887,9 @@
     patients = nextPatients;
     updateSelectOptions();
     render();
+    document.dispatchEvent(new CustomEvent('doctor-dashboard-updated', {
+      detail: { patients, pendingRequests: rescheduleRequests },
+    }));
   };
 
   let refreshAgain = false;
@@ -986,47 +926,132 @@
   };
   window.refreshDoctorDashboard = refreshDashboardData;
 
+  const evaluationForm = byId('evaluationForm');
+  const measurementRows = byId('clinicalMeasurementRows');
+  const measurementTemplate = byId('clinicalMeasurementTemplate');
+  const totalMeasurementForms = evaluationForm?.elements.namedItem('mediciones-TOTAL_FORMS');
+  const initialMeasurementForms = evaluationForm?.elements.namedItem('mediciones-INITIAL_FORMS');
+  const addMeasurementButton = byId('addClinicalMeasurement');
+
+  addMeasurementButton?.addEventListener('click', () => {
+    if (!measurementTemplate || !measurementRows || !totalMeasurementForms) return;
+    const formIndex = Number(totalMeasurementForms.value);
+    const fragment = measurementTemplate.content.cloneNode(true);
+    fragment.querySelectorAll('[name], [id], [for]').forEach((element) => {
+      ['name', 'id', 'for'].forEach((attribute) => {
+        const value = element.getAttribute(attribute);
+        if (value) element.setAttribute(attribute, value.replace(/__prefix__/g, String(formIndex)));
+      });
+    });
+    measurementRows.append(fragment);
+    totalMeasurementForms.value = String(formIndex + 1);
+  });
+
+  evaluationForm?.addEventListener('click', (event) => {
+    const removeButton = event.target.closest?.('[data-remove-clinical-measurement]');
+    if (!removeButton) return;
+    const row = removeButton.closest('.clinical-measurement-row');
+    const deleteField = row?.querySelector('input[name$="-DELETE"]');
+    if (!row || !deleteField) return;
+    deleteField.checked = true;
+    row.querySelectorAll('select, input:not([name$="-DELETE"])').forEach((field) => {
+      field.disabled = true;
+    });
+    row.hidden = true;
+  });
+
+  const resetMeasurementFormset = () => {
+    measurementRows?.replaceChildren();
+    if (totalMeasurementForms) totalMeasurementForms.value = '0';
+    if (initialMeasurementForms) initialMeasurementForms.value = '0';
+  };
+
+  const goalMetricSelect = byId('goalMetricSelect');
+  const goalMetricUnit = byId('goalMetricUnit');
+  const goalDirectionSelect = byId('goalForm')?.elements.namedItem('direccion');
+  goalMetricSelect?.addEventListener('change', () => {
+    const selectedMetric = goalMetricSelect.selectedOptions[0];
+    if (goalMetricUnit) goalMetricUnit.value = selectedMetric?.dataset.unit || '';
+    if (goalDirectionSelect && selectedMetric?.dataset.direction) {
+      goalDirectionSelect.value = selectedMetric.dataset.direction === 'BAJA' ? 'menor' : 'mayor';
+    }
+  });
+
+  const metricForm = byId('metricForm');
+  metricForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!metricForm.reportValidity()) return;
+    await window.NexoSubmitLock.withLock(metricForm, async () => {
+      try {
+        const response = await fetch(metricForm.action, {
+          method: 'POST',
+          headers: { Accept: 'application/json' },
+          body: new FormData(metricForm),
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+          throw new Error(data.error || 'No se pudo crear la métrica.');
+        }
+        const metric = data.metric;
+        const label = metric.unit ? `${metric.name} (${metric.unit})` : metric.name;
+        const option = new Option(label, String(metric.id));
+        option.dataset.unit = metric.unit;
+        option.dataset.direction = metric.direction;
+        const sortedOptions = [...goalMetricSelect.options].slice(1).concat(option)
+          .sort((left, right) => left.text.localeCompare(right.text, 'es'));
+        goalMetricSelect.replaceChildren(goalMetricSelect.options[0], ...sortedOptions);
+        goalMetricSelect.value = String(metric.id);
+        goalMetricSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        metricForm.reset();
+        byId('doctorMetricModal')?.close();
+        window.showSuccess('Métrica creada', 'La métrica ya está disponible para los objetivos.');
+      } catch (error) {
+        window.showAlert('No se pudo crear la métrica', error instanceof Error ? error.message : String(error));
+      }
+    }, { label: 'Creando…' });
+  });
+
   ['evaluationForm', 'goalForm', 'sessionForm'].forEach((formId) => {
     const form = byId(formId);
     if (!form) return;
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       if (!form.reportValidity()) return;
-      const submit = form.querySelector('[type="submit"]');
       const patientSelect = form.elements.namedItem('patient_id');
       if (!patientSelect?.value) {
         patientSelect?.setCustomValidity('Selecciona un paciente asignado.');
         patientSelect?.reportValidity();
         return;
       }
-      submit.disabled = true;
-      try {
-        const response = await fetch(form.action, {
-          method: 'POST',
-          headers: { Accept: 'application/json' },
-          body: new FormData(form),
-        });
-        const data = await response.json();
-        if (!response.ok || !data.success) {
-          throw new Error(data.error || 'No se pudo guardar la información.');
+      await window.NexoSubmitLock.withLock(form, async () => {
+        try {
+          const response = await fetch(form.action, {
+            method: 'POST',
+            headers: { Accept: 'application/json' },
+            body: new FormData(form),
+          });
+          const data = await response.json();
+          if (!response.ok || !data.success) {
+            throw new Error(data.error || 'No se pudo guardar la información.');
+          }
+          const patientId = patientSelect.value;
+          form.reset();
+          if (formId === 'evaluationForm') resetMeasurementFormset();
+          patientSelect.value = patientId;
+          patientSelect.dispatchEvent(new Event('change'));
+          if (formId === 'sessionForm' && data.session) {
+            window.dispatchEvent(new CustomEvent('calendar-session-created', { detail: data.session }));
+          }
+          window.showSuccess('Cambios guardados', data.message);
+          document.dispatchEvent(new CustomEvent('doctor-form-saved', { detail: { formId } }));
+          if (!await refreshDashboardData()) {
+            window.showAlert('Cambios guardados', 'El tablero no pudo actualizarse. Intenta cambiar de sección o vuelve a intentarlo.');
+          }
+          await window.refreshDoctorPatientRecord?.(patientId);
+        } catch (error) {
+          window.showAlert('No se pudo guardar', error instanceof Error ? error.message : String(error));
         }
-        const patientId = patientSelect.value;
-        form.reset();
-        patientSelect.value = patientId;
-        patientSelect.dispatchEvent(new Event('change'));
-        if (formId === 'sessionForm' && data.session) {
-          window.dispatchEvent(new CustomEvent('calendar-session-created', { detail: data.session }));
-        }
-        window.showSuccess('Cambios guardados', data.message);
-        if (!await refreshDashboardData()) {
-          window.showAlert('Cambios guardados', 'El tablero no pudo actualizarse. Intenta cambiar de sección o vuelve a intentarlo.');
-        }
-        await window.refreshDoctorPatientRecord?.(patientId);
-      } catch (error) {
-        window.showAlert('No se pudo guardar', error instanceof Error ? error.message : String(error));
-      } finally {
-        submit.disabled = false;
-      }
+      }, { label: 'Guardando…' });
     });
   });
 
@@ -1246,7 +1271,6 @@
     painAlertsRoot.addEventListener('click', async (event) => {
       const button = event.target.closest('button[data-alert-action]');
       if (!button) return;
-      button.disabled = true;
       const alertId = button.dataset.alertId;
       const action = button.dataset.alertAction;
       const url = action === 'vista'
@@ -1262,24 +1286,24 @@
         request.body = new URLSearchParams({ nota: note?.value || '' });
       }
 
-      try {
-        const response = await fetch(url, request);
-        const data = await readPainAlertResponse(response);
-        if (!data) return;
-        const refreshed = await loadPainAlerts({ page: painAlertPage, showLoading: false });
-        if (refreshed) {
-          const message = action === 'vista' ? 'Alerta marcada como vista.' : 'Alerta marcada como atendida.';
-          setPainAlertMessage(message);
-          window.showSuccess('Alerta actualizada', message);
+      await window.NexoSubmitLock.withLock(button, async () => {
+        try {
+          const response = await fetch(url, request);
+          const data = await readPainAlertResponse(response);
+          if (!data) throw new Error('Tu sesión expiró.');
+          const refreshed = await loadPainAlerts({ page: painAlertPage, showLoading: false });
+          if (refreshed) {
+            const message = action === 'vista' ? 'Alerta marcada como vista.' : 'Alerta marcada como atendida.';
+            setPainAlertMessage(message);
+            window.showSuccess('Alerta actualizada', message);
+          }
+        } catch (error) {
+          setPainAlertMessage(
+            error instanceof Error ? error.message : 'No se pudo actualizar la alerta.',
+            true,
+          );
         }
-      } catch (error) {
-        setPainAlertMessage(
-          error instanceof Error ? error.message : 'No se pudo actualizar la alerta.',
-          true,
-        );
-      } finally {
-        button.disabled = false;
-      }
+      }, { label: 'Actualizando…' });
     });
 
     loadPainAlerts();
@@ -1296,6 +1320,24 @@
     const weeklyReportDownloadStatus = byId('weeklyReportDownloadStatus');
     const reportRequestUrl = weeklyReportRoot.dataset.reportUrl;
     let reportRequestId = 0;
+    let followsCurrentWeek = true;
+    let currentWeekTimer = null;
+
+    const reportDateValue = (date) => [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, '0'),
+      String(date.getDate()).padStart(2, '0'),
+    ].join('-');
+    const weekStartValue = (value = '') => {
+      const date = value ? new Date(`${value}T12:00:00`) : new Date();
+      if (Number.isNaN(date.getTime())) return '';
+      date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
+      return reportDateValue(date);
+    };
+    const isReportViewActive = () => (
+      weeklyReportRoot.classList.contains('active')
+      && document.visibilityState !== 'hidden'
+    );
 
     const reportNumber = (value) => (
       value === null || value === undefined ? 'Sin datos' : formatNumber(value)
@@ -1317,6 +1359,30 @@
       const disabled = !weeklyReportWeek.value;
       weeklyReportPrevious.disabled = disabled;
       weeklyReportNext.disabled = disabled;
+    };
+    const refreshCurrentWeek = () => {
+      if (!followsCurrentWeek || !isReportViewActive()) return;
+      const currentWeek = weekStartValue();
+      if (weeklyReportWeek.value === currentWeek) return;
+      weeklyReportWeek.value = currentWeek;
+      updateWeekNavigation();
+      loadWeeklyReport();
+    };
+    const scheduleCurrentWeekRefresh = () => {
+      window.clearTimeout(currentWeekTimer);
+      if (!followsCurrentWeek) return;
+      const now = new Date();
+      const nextMonday = new Date(now);
+      nextMonday.setHours(0, 0, 0, 0);
+      nextMonday.setDate(nextMonday.getDate() + (((8 - now.getDay()) % 7) || 7));
+      currentWeekTimer = window.setTimeout(() => {
+        refreshCurrentWeek();
+        scheduleCurrentWeekRefresh();
+      }, Math.max(1000, nextMonday.getTime() - now.getTime()));
+    };
+    const updateCurrentWeekPreference = () => {
+      followsCurrentWeek = weekStartValue(weeklyReportWeek.value) === weekStartValue();
+      scheduleCurrentWeekRefresh();
     };
 
     const setReportKpis = (totales) => {
@@ -1486,22 +1552,30 @@
         String(selectedDate.getMonth() + 1).padStart(2, '0'),
         String(selectedDate.getDate()).padStart(2, '0'),
       ].join('-');
+      updateCurrentWeekPreference();
       loadWeeklyReport();
     };
 
     weeklyReportForm.addEventListener('submit', (event) => {
       event.preventDefault();
+      updateCurrentWeekPreference();
       loadWeeklyReport();
     });
-    weeklyReportWeek.addEventListener('change', updateWeekNavigation);
+    weeklyReportWeek.addEventListener('change', () => {
+      updateWeekNavigation();
+      updateCurrentWeekPreference();
+    });
     weeklyReportPrevious.addEventListener('click', () => moveReportWeek(-1));
     weeklyReportNext.addEventListener('click', () => moveReportWeek(1));
+    window.addEventListener('hashchange', refreshCurrentWeek);
+    document.addEventListener('visibilitychange', refreshCurrentWeek);
     weeklyReportRoot.querySelectorAll('[data-report-format]').forEach((button) => {
       button.addEventListener('click', () => {
         downloadWeeklyReport(button.dataset.reportFormat, button);
       });
     });
     updateWeekNavigation();
+    scheduleCurrentWeekRefresh();
     loadWeeklyReport();
   }
 

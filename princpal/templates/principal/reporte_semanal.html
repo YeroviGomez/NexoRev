@@ -14,16 +14,18 @@
   </header>
 
   <form class="dashboard-filters weekly-report-filters" id="weeklyReportFilters">
-    <label for="weeklyReportWeek">Semana
-      <input type="date" id="weeklyReportWeek" name="semana">
-    </label>
-    <div class="weekly-report-week-actions" aria-label="Navegar por semanas">
-      <button class="dashboard-reset" type="button" id="weeklyReportPrevious" disabled>
-        Semana anterior
-      </button>
-      <button class="dashboard-reset" type="button" id="weeklyReportNext" disabled>
-        Semana siguiente
-      </button>
+    <div class="weekly-report-week-control">
+      <label for="weeklyReportWeek">Semana
+        <input type="date" id="weeklyReportWeek" name="semana">
+      </label>
+      <div class="weekly-report-week-actions" aria-label="Navegar por semanas">
+        <button class="dashboard-reset" type="button" id="weeklyReportPrevious" disabled>
+          Semana anterior
+        </button>
+        <button class="dashboard-reset" type="button" id="weeklyReportNext" disabled>
+          Semana siguiente
+        </button>
+      </div>
     </div>
     <label class="weekly-report-patient-filter" for="weeklyReportPatientFilter">
       Pacientes

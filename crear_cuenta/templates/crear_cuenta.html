@@ -6,8 +6,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Nexo ReV | Crear cuenta</title>
   <link rel="stylesheet" href="{% static 'crear_cuenta/arte.css' %}">
+  <link rel="stylesheet" href="{% static 'princpal/css/submit-lock.css' %}?v=2">
+  <script src="{% static 'princpal/js/submit-lock.js' %}?v=2" defer></script>
 </head>
-<body>
+<body class="auth-page">
   <main class="auth-layout">
     <aside class="brand-panel" aria-label="Nexo ReV">
       <div class="brand-title">
@@ -26,7 +28,7 @@
         <a href="{% url 'registro_doctor' %}" class="tab {% if role == 'doctor' %}active{% endif %}">Especialista</a>
       </nav>
 
-      <form id="signupForm" method="post" action="{% if role == 'doctor' %}{% url 'registro_doctor' %}{% else %}{% url 'registro' %}{% endif %}" novalidate>
+      <form id="signupForm" data-role="{{ role }}" method="post" action="{% if role == 'doctor' %}{% url 'registro_doctor' %}{% else %}{% url 'registro' %}{% endif %}" novalidate>
         {% csrf_token %}
         {% if error_message %}
           <p class="form-message error">{{ error_message }}</p>
@@ -59,6 +61,31 @@
             type="email"
             autocomplete="email"
             placeholder="tu@ejemplo.com"
+            required
+          >
+        </div>
+
+        <div class="field-group">
+          <label for="phone">Teléfono</label>
+          <input
+            id="phone"
+            name="phone"
+            type="tel"
+            autocomplete="tel"
+            placeholder="+503 2222-3333"
+            required
+          >
+        </div>
+
+        <div class="field-group">
+          <label for="age">Edad</label>
+          <input
+            id="age"
+            name="age"
+            type="number"
+            min="{% if role == 'doctor' %}18{% else %}1{% endif %}"
+            max="120"
+            step="1"
             required
           >
         </div>
@@ -122,6 +149,8 @@
     const form = document.getElementById("signupForm");
     const fullNameInput = document.getElementById("fullName");
     const emailInput = document.getElementById("email");
+    const phoneInput = document.getElementById("phone");
+    const ageInput = document.getElementById("age");
     const specialtyInput = document.getElementById("specialty");
     const licenseInput = document.getElementById("licenseNumber");
     const passwordInput = document.getElementById("password");
@@ -137,6 +166,13 @@
       if (!email.toLowerCase().endsWith('.com')) return false;
       const domain = email.split('@').pop().toLowerCase();
       return allowedDomains.has(domain);
+    }
+
+    function normalizePhone(phone) {
+      let digits = phone.trim().replace(/[\s-]/g, "");
+      if (digits.startsWith("+503")) digits = digits.slice(4);
+      else if (digits.startsWith("503")) digits = digits.slice(3);
+      return /^[0-9]{8}$/.test(digits) ? `+503${digits}` : "";
     }
 
     form.addEventListener("keydown", (event) => {
@@ -157,6 +193,9 @@
 
       const fullName = fullNameInput.value.trim();
       const email = emailInput.value.trim();
+      const phone = normalizePhone(phoneInput.value);
+      const age = Number(ageInput.value);
+      const minimumAge = form.dataset.role === "doctor" ? 18 : 1;
       const password = passwordInput.value;
       const confirmPassword = confirmPasswordInput.value;
 
@@ -175,6 +214,26 @@
         emailInput.focus();
         return;
       }
+
+      if (!phone) {
+        event.preventDefault();
+        formMessage.textContent = "Ingresa un teléfono válido de El Salvador.";
+        formMessage.classList.add("error");
+        phoneInput.focus();
+        return;
+      }
+
+      if (!Number.isInteger(age) || age < minimumAge || age > 120) {
+        event.preventDefault();
+        formMessage.textContent = form.dataset.role === "doctor"
+          ? "La edad del especialista debe estar entre 18 y 120 años."
+          : "La edad del paciente debe estar entre 1 y 120 años.";
+        formMessage.classList.add("error");
+        ageInput.focus();
+        return;
+      }
+
+      phoneInput.value = phone;
 
       if (specialtyInput && specialtyInput.value.trim().length < 2) {
         event.preventDefault();

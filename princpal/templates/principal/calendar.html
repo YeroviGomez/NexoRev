@@ -8,10 +8,14 @@
         <p>Selecciona una sesión futura para solicitar un cambio. Tu horario no cambiará hasta que el médico lo apruebe.</p>
       {% else %}
         <h1>Calendario</h1>
+        <p>Consulta tus sesiones y agenda nuevas citas.</p>
       {% endif %}
     </div>
     {% if usuario and usuario.role == 'doctor' or usuario and usuario.role == 'paciente' %}
       <button class="section-guide-trigger" type="button" data-tutorial-view="calendario">Guía de uso</button>
+    {% endif %}
+    {% if usuario and usuario.role == 'doctor' %}
+      <button class="dashboard-submit" type="button" data-open-doctor-modal="doctorScheduleModal" data-calendar-schedule>Agendar sesión</button>
     {% endif %}
   </header>
 

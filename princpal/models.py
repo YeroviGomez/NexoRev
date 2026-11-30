@@ -1,6 +1,8 @@
 from django.core.validators import MaxValueValidator, MinValueValidator
-from django.db import models
+from django.core.exceptions import ValidationError
+from django.db import models, transaction
 from django.db.models import Q
+from django.db.models.functions import Lower
 from django.utils import timezone
 
 
@@ -262,6 +264,66 @@ class SolicitudReagendamiento(models.Model):
         return f'{self.sesion.paciente.nombre} — {self.get_estado_display()}'
 
 
+class Metrica(models.Model):
+    DIRECCION_SUBE = 'SUBE'
+    DIRECCION_BAJA = 'BAJA'
+    DIRECCION_CHOICES = [
+        (DIRECCION_SUBE, 'Mejora al subir'),
+        (DIRECCION_BAJA, 'Mejora al bajar'),
+    ]
+
+    nombre = models.CharField('nombre', max_length=150)
+    unidad = models.CharField('unidad', max_length=30, blank=True)
+    direccion_mejora = models.CharField(
+        'dirección de mejora',
+        max_length=4,
+        choices=DIRECCION_CHOICES,
+        default=DIRECCION_SUBE,
+    )
+    valor_min = models.DecimalField(
+        'valor mínimo',
+        max_digits=8,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+    valor_max = models.DecimalField(
+        'valor máximo',
+        max_digits=8,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+    es_eva = models.BooleanField('es EVA', default=False)
+    creado_por = models.ForeignKey(
+        'crear_cuenta.Usuario',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='metricas_clinicas_creadas',
+    )
+    creado_en = models.DateTimeField('creado el', auto_now_add=True)
+
+    class Meta:
+        ordering = ['nombre', 'pk']
+        verbose_name = 'Métrica clínica'
+        verbose_name_plural = 'Métricas clínicas'
+        constraints = [
+            models.UniqueConstraint(
+                Lower('nombre'),
+                name='unique_metrica_nombre_case_insensitive',
+            ),
+            models.UniqueConstraint(
+                fields=['es_eva'],
+                condition=Q(es_eva=True),
+                name='unique_eva_metrica',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.nombre} ({self.unidad})' if self.unidad else self.nombre
+
+
 class EvaluacionClinica(models.Model):
     paciente = models.ForeignKey(Paciente, on_delete=models.CASCADE, related_name='evaluaciones')
     fecha = models.DateTimeField('fecha de evaluación', auto_now_add=True)
@@ -285,8 +347,64 @@ class EvaluacionClinica(models.Model):
         verbose_name = 'Evaluación clínica'
         verbose_name_plural = 'Evaluaciones clínicas'
 
+    def save(self, *args, **kwargs):
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+            metrica_eva, _ = Metrica.objects.get_or_create(
+                es_eva=True,
+                defaults={
+                    'nombre': 'Dolor (EVA)',
+                    'unidad': '/10',
+                    'direccion_mejora': Metrica.DIRECCION_BAJA,
+                    'valor_min': 0,
+                    'valor_max': 10,
+                },
+            )
+            MedicionClinica.objects.update_or_create(
+                evaluacion=self,
+                metrica=metrica_eva,
+                defaults={'valor': self.nivel_dolor},
+            )
+
     def __str__(self):
         return f'{self.paciente.nombre} — EVA {self.nivel_dolor} ({self.fecha:%Y-%m-%d})'
+
+
+class MedicionClinica(models.Model):
+    evaluacion = models.ForeignKey(
+        EvaluacionClinica,
+        on_delete=models.CASCADE,
+        related_name='mediciones',
+    )
+    metrica = models.ForeignKey(
+        Metrica,
+        on_delete=models.PROTECT,
+        related_name='mediciones',
+    )
+    valor = models.DecimalField('valor', max_digits=8, decimal_places=2)
+
+    class Meta:
+        ordering = ['evaluacion__fecha', 'evaluacion_id', 'pk']
+        verbose_name = 'Medición clínica'
+        verbose_name_plural = 'Mediciones clínicas'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['evaluacion', 'metrica'],
+                name='unique_clinical_measurement_per_metric',
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        if not self.metrica_id or self.valor is None:
+            return
+        if self.metrica.valor_min is not None and self.valor < self.metrica.valor_min:
+            raise ValidationError({'valor': f'El valor debe ser al menos {self.metrica.valor_min}.'})
+        if self.metrica.valor_max is not None and self.valor > self.metrica.valor_max:
+            raise ValidationError({'valor': f'El valor no puede superar {self.metrica.valor_max}.'})
+
+    def __str__(self):
+        return f'{self.metrica.nombre}: {self.valor}'
 
 
 class ObjetivoTerapeutico(models.Model):
@@ -299,7 +417,15 @@ class ObjetivoTerapeutico(models.Model):
 
     paciente = models.ForeignKey(Paciente, on_delete=models.CASCADE, related_name='objetivos')
     nombre = models.CharField('objetivo', max_length=150)
-    metrica = models.CharField('métrica clínica', max_length=100)
+    metrica_catalogo = models.ForeignKey(
+        Metrica,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='objetivos',
+    )
+    # Campos legacy conservados sin escritura hasta su eliminación en una fase posterior.
+    metrica = models.CharField('métrica clínica (obsoleta)', max_length=100, blank=True, default='')
     direccion = models.CharField(
         'criterio de cumplimiento',
         max_length=10,
@@ -312,7 +438,7 @@ class ObjetivoTerapeutico(models.Model):
         decimal_places=2,
         validators=[MinValueValidator(0)],
     )
-    unidad = models.CharField('unidad', max_length=30, blank=True)
+    unidad = models.CharField('unidad (obsoleta)', max_length=30, blank=True, default='')
     creado_en = models.DateTimeField('creado el', auto_now_add=True)
 
     class Meta:

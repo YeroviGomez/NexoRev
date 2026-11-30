@@ -48,47 +48,47 @@ requestDiagnosticButton?.addEventListener('click', async () => {
   if (!diagnosticLock) return;
   const reason = document.getElementById('diagnosticModificationReason')?.value.trim() || '';
   const feedback = document.getElementById('diagnosticModificationFeedback');
-  requestDiagnosticButton.disabled = true;
-  try {
-    const response = await fetch(diagnosticLock.dataset.requestUrl, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: {
-        'X-CSRFToken': getCsrfToken(),
-        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-      },
-      body: new URLSearchParams({ motivo: reason }),
-    });
-    const data = await response.json();
-    if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo enviar la solicitud.');
-    const textarea = document.getElementById('diagnosticModificationReason');
-    if (textarea) {
-      textarea.value = 'Solicitud pendiente';
-      textarea.disabled = true;
+  await window.NexoSubmitLock.withLock(requestDiagnosticButton, async () => {
+    try {
+      const response = await fetch(diagnosticLock.dataset.requestUrl, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'X-CSRFToken': getCsrfToken(),
+          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+        },
+        body: new URLSearchParams({ motivo: reason }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo enviar la solicitud.');
+      const textarea = document.getElementById('diagnosticModificationReason');
+      if (textarea) {
+        textarea.value = 'Solicitud pendiente';
+        textarea.disabled = true;
+      }
+      requestDiagnosticButton.remove();
+      const status = diagnosticLock.querySelector('.diagnostic-lock-status');
+      if (status) {
+        const message = document.createElement('div');
+        const title = document.createElement('strong');
+        title.textContent = 'Solicitud pendiente';
+        const description = document.createElement('p');
+        description.textContent = 'El profesional revisará tu solicitud de modificación.';
+        message.append(title, description);
+        status.replaceChildren(message);
+      }
+      const homeRequestButton = document.querySelector('.body-diagnosis-continue');
+      if (homeRequestButton) {
+        homeRequestButton.textContent = 'Solicitud pendiente';
+        homeRequestButton.disabled = true;
+      }
+      if (feedback) feedback.textContent = 'Tu solicitud fue enviada correctamente.';
+      window.showSuccess('Solicitud enviada', 'El profesional revisará tu solicitud de modificación.');
+    } catch (error) {
+      if (feedback) feedback.textContent = error.message;
+      window.showAlert('No se pudo enviar la solicitud', error.message);
     }
-    requestDiagnosticButton.remove();
-    const status = diagnosticLock.querySelector('.diagnostic-lock-status');
-    if (status) {
-      const message = document.createElement('div');
-      const title = document.createElement('strong');
-      title.textContent = 'Solicitud pendiente';
-      const description = document.createElement('p');
-      description.textContent = 'El profesional revisará tu solicitud de modificación.';
-      message.append(title, description);
-      status.replaceChildren(message);
-    }
-    const homeRequestButton = document.querySelector('.body-diagnosis-continue');
-    if (homeRequestButton) {
-      homeRequestButton.textContent = 'Solicitud pendiente';
-      homeRequestButton.disabled = true;
-    }
-    if (feedback) feedback.textContent = 'Tu solicitud fue enviada correctamente.';
-    window.showSuccess('Solicitud enviada', 'El profesional revisará tu solicitud de modificación.');
-  } catch (error) {
-    requestDiagnosticButton.disabled = false;
-    if (feedback) feedback.textContent = error.message;
-    window.showAlert('No se pudo enviar la solicitud', error.message);
-  }
+  }, { label: 'Enviando…' });
 });
 
 const diagnosticRequestsSection = document.querySelector('.diagnostic-requests-panel[data-review-url]');
@@ -97,40 +97,40 @@ diagnosticRequestsSection?.addEventListener('click', async (event) => {
   if (!button) return;
   const card = button.closest('.diagnostic-request-card');
   const reviewUrl = diagnosticRequestsSection.dataset.reviewUrl.replace('/0/', `/${button.dataset.diagnosticRequestId}/`);
-  button.disabled = true;
-  try {
-    const response = await fetch(reviewUrl, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: {
-        'X-CSRFToken': getCsrfToken(),
-        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-      },
-      body: new URLSearchParams({
-        accion: button.dataset.diagnosticRequestAction,
-      }),
-    });
-    const data = await response.json();
-    if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo revisar la solicitud.');
-    card.querySelector('.diagnostic-request-actions')?.remove();
-    const status = card.querySelector('.diagnostic-request-status-badge');
-    if (status) {
-      status.textContent = data.status_display;
-      status.className = `diagnostic-request-status-badge is-${data.status}`;
+  await window.NexoSubmitLock.withLock(button, async () => {
+    try {
+      const response = await fetch(reviewUrl, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'X-CSRFToken': getCsrfToken(),
+          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+        },
+        body: new URLSearchParams({
+          accion: button.dataset.diagnosticRequestAction,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo revisar la solicitud.');
+      card.querySelector('.diagnostic-request-actions')?.remove();
+      const status = card.querySelector('.diagnostic-request-status-badge');
+      if (status) {
+        status.textContent = data.status_display;
+        status.className = `diagnostic-request-status-badge is-${data.status}`;
+      }
+      card.classList.remove('is-pendiente');
+      card.classList.add(`is-${data.status}`);
+      window.showSuccess(
+        button.dataset.diagnosticRequestAction === 'aprobar' ? 'Solicitud aprobada' : 'Solicitud rechazada',
+        button.dataset.diagnosticRequestAction === 'aprobar'
+          ? 'El paciente ya puede modificar su diagnóstico.'
+          : 'La solicitud se marcó como rechazada.',
+      );
+      window.refreshDoctorHistory?.();
+    } catch (error) {
+      window.showAlert('No se pudo revisar la solicitud', error.message);
     }
-    card.classList.remove('is-pendiente');
-    card.classList.add(`is-${data.status}`);
-    window.showSuccess(
-      button.dataset.diagnosticRequestAction === 'aprobar' ? 'Solicitud aprobada' : 'Solicitud rechazada',
-      button.dataset.diagnosticRequestAction === 'aprobar'
-        ? 'El paciente ya puede modificar su diagnóstico.'
-        : 'La solicitud se marcó como rechazada.',
-    );
-    window.refreshDoctorHistory?.();
-  } catch (error) {
-    button.disabled = false;
-    window.showAlert('No se pudo revisar la solicitud', error.message);
-  }
+  }, { label: 'Actualizando…' });
 });
 
 const setBodyView = (view) => {
@@ -496,84 +496,84 @@ const initializeCalendar = () => {
     const form = event.target.closest('.calendar-reschedule-form');
     if (!form) return;
     event.preventDefault();
-    const submit = form.querySelector('[type="submit"]');
+    if (!form.reportValidity()) return;
     const feedback = form.querySelector('.calendar-request-feedback');
-    submit.disabled = true;
     feedback.textContent = 'Enviando solicitud...';
-    try {
-      const url = document.getElementById('calendarView').dataset.createRequestUrl
-        .replace('/0/solicitar-reagendamiento/', `/${form.dataset.sessionId}/solicitar-reagendamiento/`);
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'X-CSRFToken': document.querySelector('meta[name="csrf-token"]')?.content || '',
-          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-        },
-        body: new URLSearchParams(new FormData(form)).toString(),
-      });
-      const data = await response.json();
-      if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo enviar la solicitud.');
-      const session = calendarSessions.find((item) => item.id === Number(form.dataset.sessionId));
-      if (session) {
-        session.request = data.request;
-        session.status = 'reagendamiento_solicitado';
-        session.status_display = 'Reagendamiento solicitado';
-        updatePatientRescheduleHistory(data.request, session);
-        indexCalendarSessions();
-        render();
+    await window.NexoSubmitLock.withLock(form, async () => {
+      try {
+        const url = document.getElementById('calendarView').dataset.createRequestUrl
+          .replace('/0/solicitar-reagendamiento/', `/${form.dataset.sessionId}/solicitar-reagendamiento/`);
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'X-CSRFToken': document.querySelector('meta[name="csrf-token"]')?.content || '',
+            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+          },
+          body: new URLSearchParams(new FormData(form)).toString(),
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo enviar la solicitud.');
+        const session = calendarSessions.find((item) => item.id === Number(form.dataset.sessionId));
+        if (session) {
+          session.request = data.request;
+          session.status = 'reagendamiento_solicitado';
+          session.status_display = 'Reagendamiento solicitado';
+          updatePatientRescheduleHistory(data.request, session);
+          indexCalendarSessions();
+          render();
+        }
+        window.showSuccess('Solicitud enviada', 'Tu sesión conserva la fecha actual hasta que el profesional responda.');
+      } catch (error) {
+        feedback.textContent = error instanceof Error ? error.message : String(error);
+        window.showAlert('No se pudo solicitar el cambio', feedback.textContent);
       }
-      window.showSuccess('Solicitud enviada', 'Tu sesión conserva la fecha actual hasta que el profesional responda.');
-    } catch (error) {
-      feedback.textContent = error instanceof Error ? error.message : String(error);
-      submit.disabled = false;
-      window.showAlert('No se pudo solicitar el cambio', feedback.textContent);
-    }
+    }, { label: 'Enviando…' });
   });
 
   const respondToRescheduleRequest = async (button) => {
-    button.disabled = true;
-    try {
-      const url = document.getElementById('calendarView').dataset.respondRequestUrl
-        .replace('/0/responder/', `/${button.dataset.requestId}/responder/`);
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'X-CSRFToken': document.querySelector('meta[name="csrf-token"]')?.content || '',
-          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-        },
-        body: new URLSearchParams({ accion: button.dataset.requestAction }).toString(),
-      });
-      const data = await response.json();
-      if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo responder a la propuesta.');
-      const session = calendarSessions.find((item) => item.request?.id === Number(button.dataset.requestId));
-      if (session) {
-        session.request.status = data.status;
-        session.request.status_display = data.status_display;
-        if (data.session_date_local) {
-          const [date, time] = data.session_date_local.split('T');
-          session.date = date;
-          session.time = time;
-          session.session_date_display = data.session_date_display;
+    await window.NexoSubmitLock.withLock(button, async () => {
+      try {
+        const url = document.getElementById('calendarView').dataset.respondRequestUrl
+          .replace('/0/responder/', `/${button.dataset.requestId}/responder/`);
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'X-CSRFToken': document.querySelector('meta[name="csrf-token"]')?.content || '',
+            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+          },
+          body: new URLSearchParams({ accion: button.dataset.requestAction }).toString(),
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo responder a la propuesta.');
+        const session = calendarSessions.find((item) => item.request?.id === Number(button.dataset.requestId));
+        if (session) {
+          session.request.status = data.status;
+          session.request.status_display = data.status_display;
+          if (data.session_date_local) {
+            const [date, time] = data.session_date_local.split('T');
+            session.date = date;
+            session.time = time;
+            session.session_date_display = data.session_date_display;
+          }
+          session.status = 'programada';
+          session.status_display = 'Programada';
+          updatePatientRescheduleHistory(session.request, session);
+          indexCalendarSessions();
+          render();
         }
-        session.status = 'programada';
-        session.status_display = 'Programada';
-        updatePatientRescheduleHistory(session.request, session);
-        indexCalendarSessions();
-        render();
+        window.showSuccess(
+          data.status === 'aprobada' ? 'Cambio aceptado' : 'Propuesta rechazada',
+          data.status === 'aprobada'
+            ? 'La sesión ya aparece en tu calendario con la nueva fecha.'
+            : 'La sesión mantiene su fecha actual.',
+        );
+      } catch (error) {
+        window.showAlert(
+          'No se pudo responder a la propuesta',
+          error instanceof Error ? error.message : String(error),
+        );
       }
-      window.showSuccess(
-        data.status === 'aprobada' ? 'Cambio aceptado' : 'Propuesta rechazada',
-        data.status === 'aprobada'
-          ? 'La sesión ya aparece en tu calendario con la nueva fecha.'
-          : 'La sesión mantiene su fecha actual.',
-      );
-    } catch (error) {
-      button.disabled = false;
-      window.showAlert(
-        'No se pudo responder a la propuesta',
-        error instanceof Error ? error.message : String(error),
-      );
-    }
+    }, { label: 'Actualizando…' });
   };
 
   [calendarSessionList, document.getElementById('patientRescheduleRequestHistory')]
@@ -636,6 +636,9 @@ const initializeCalendar = () => {
     const selected = new Date(year, month - 1, day);
     calendarSelectedDate.textContent = capitalizeFirst(dateFormatter.format(selected));
     calendarSelectedDate.dateTime = selectedDate;
+    document.dispatchEvent(new CustomEvent('calendar-date-selected', {
+      detail: { date: selectedDate },
+    }));
     renderAgenda();
   };
 
@@ -677,6 +680,14 @@ const initializeCalendar = () => {
     indexCalendarSessions();
     render();
     window.refreshDoctorHistory?.();
+  });
+  window.addEventListener('calendar-session-status-updated', (event) => {
+    const update = event.detail;
+    const session = calendarSessions.find((item) => item.id === Number(update?.sessionId));
+    if (!session || !update) return;
+    session.status = update.status;
+    session.status_display = update.statusDisplay;
+    render();
   });
 
   calendarPrevious?.addEventListener('click', () => {
@@ -806,85 +817,6 @@ const bindFavoriteButtons = () => {
   });
 };
 bindFavoriteButtons();
-
-const toggleAddPatientFormButton = document.getElementById('toggleAddPatientForm');
-const doctorAddPatientForm = document.getElementById('doctorAddPatientForm');
-if (toggleAddPatientFormButton && doctorAddPatientForm) {
-  toggleAddPatientFormButton.addEventListener('click', () => {
-    const isHidden = doctorAddPatientForm.hasAttribute('hidden');
-    if (isHidden) {
-      doctorAddPatientForm.removeAttribute('hidden');
-      toggleAddPatientFormButton.textContent = 'Cerrar formulario';
-      return;
-    }
-    doctorAddPatientForm.setAttribute('hidden', 'hidden');
-    toggleAddPatientFormButton.textContent = 'Añadir paciente';
-  });
-}
-
-const applyDoctorPatientFilters = () => {
-  const filterSelect = document.getElementById('doctorPatientFilter');
-  const sortSelect = document.getElementById('doctorPatientSort');
-  const patientsList = document.querySelector('.patients-list');
-  if (!filterSelect || !sortSelect || !patientsList) return;
-
-  const rows = Array.from(patientsList.querySelectorAll('.patient-row[data-state]'));
-  const filterValue = filterSelect.value;
-  const sortValue = sortSelect.value;
-  const filterStatus = document.getElementById('doctorFilterStatus');
-  const filterLabels = {
-    all: 'todos los pacientes',
-    inicial: 'pacientes en etapa Inicial',
-    en_proceso: 'pacientes En proceso',
-    avanzado: 'pacientes en etapa Avanzado',
-    finalizado: 'pacientes Finalizados',
-  };
-
-  const filteredRows = rows.filter((row) => filterValue === 'all' || row.dataset.state === filterValue);
-  filteredRows.sort((a, b) => {
-    const descending = sortValue.endsWith('_desc');
-    let comparison = 0;
-    if (sortValue.startsWith('edad')) {
-      comparison = Number(a.dataset.age || 0) - Number(b.dataset.age || 0);
-    } else if (sortValue.startsWith('nombre')) {
-      comparison = String(a.dataset.name || '').localeCompare(String(b.dataset.name || ''));
-    } else {
-      comparison = Number(a.dataset.advance || 0) - Number(b.dataset.advance || 0);
-    }
-    return descending ? -comparison : comparison;
-  });
-
-  rows.forEach((row) => {
-    const isVisible = filterValue === 'all' || row.dataset.state === filterValue;
-    row.hidden = !isVisible;
-    row.style.display = isVisible ? '' : 'none';
-  });
-  filteredRows.forEach((row) => patientsList.appendChild(row));
-  rows.filter((row) => !filteredRows.includes(row)).forEach((row) => patientsList.appendChild(row));
-
-  const emptyState = document.getElementById('doctorPatientsEmpty');
-  if (emptyState) {
-    emptyState.hidden = filteredRows.length > 0;
-  }
-  if (filterStatus) {
-    filterStatus.textContent = filteredRows.length
-      ? `Mostrando ${filterLabels[filterValue] || filterLabels.all}`
-      : 'No hay pacientes en la etapa seleccionada';
-  }
-};
-
-const doctorPatientFilter = document.getElementById('doctorPatientFilter');
-const doctorPatientSort = document.getElementById('doctorPatientSort');
-if (doctorPatientFilter) {
-  doctorPatientFilter.addEventListener('change', applyDoctorPatientFilters);
-}
-if (doctorPatientSort) {
-  doctorPatientSort.addEventListener('change', applyDoctorPatientFilters);
-}
-
-if (doctorPatientFilter && doctorPatientSort) {
-  applyDoctorPatientFilters();
-}
 
 const doctorRecordView = document.getElementById('doctorRecordView');
 const escapeRecordText = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
@@ -1037,8 +969,12 @@ const loadPatientRecord = async (patientId, { preserveView = false } = {}) => {
         <span>Progreso<strong>${escapeRecordText(patient.avance)}%</strong></span>
         <span>Zona afectada<strong>${escapeRecordText(patient.zona_afectada || 'Sin registrar')}</strong></span>
       </div>
+      ${patient.invitationPending ? `
+        <p class="patient-invitation-pending" role="status">Invitación pendiente</p>
+        <button type="button" class="dashboard-submit" data-resend-invitation="${escapeRecordText(patient.id)}">Reenviar invitación</button>
+      ` : ''}
       <p><strong>Correo:</strong> ${escapeRecordText(patient.email)}</p>
-      <button type="button" class="dashboard-manage-link doctor-profile-exit" data-profile-exit>Volver al dashboard general</button>
+      <button type="button" class="dashboard-manage-link doctor-profile-exit" data-profile-exit>Volver a Inicio</button>
       <h3>Gráfica de progreso</h3>
       <svg class="doctor-record-chart" viewBox="0 0 320 150" preserveAspectRatio="none" aria-label="Gráfica de progreso">
         <polyline points="${(patient.historial_avance || []).map((item, index, values) => `${16 + index * ((320 - 32) / Math.max(values.length - 1, 1))},${134 - (Number(item.avance) || 0) * 1.18}`).join(' ')}" fill="none" stroke="${escapeRecordText(patient.color_estado)}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"></polyline>
@@ -1055,7 +991,9 @@ const loadPatientRecord = async (patientId, { preserveView = false } = {}) => {
       <svg class="doctor-evaluation-chart" role="img" aria-label="Evolución del dolor EVA del paciente"></svg>
       ${formatProfileList(evaluations, 'No hay evaluaciones registradas.', (evaluation) => `
         <li><strong>${escapeRecordText(evaluation.date)}</strong> · Dolor ${escapeRecordText(evaluation.pain)}/10
-          ${evaluation.metric ? `<span> · ${escapeRecordText(evaluation.metric)}: ${escapeRecordText(evaluation.value)} ${escapeRecordText(evaluation.unit)}</span>` : ''}
+          ${(evaluation.measurements || []).filter((measurement) => !measurement.isEva).length
+    ? `<span> · ${(evaluation.measurements || []).filter((measurement) => !measurement.isEva).map((measurement) => `${escapeRecordText(measurement.name)}: ${escapeRecordText(measurement.value)} ${escapeRecordText(measurement.unit)}`).join(' · ')}</span>`
+    : ''}
         </li>
       `)}
     `;
@@ -1114,6 +1052,7 @@ const loadPatientRecord = async (patientId, { preserveView = false } = {}) => {
     return false;
   }
 };
+window.loadDoctorPatientRecord = loadPatientRecord;
 window.refreshDoctorPatientRecord = (patientId) => (
   loadedPatientRecordId === String(patientId)
     ? loadPatientRecord(patientId, { preserveView: true })
@@ -1131,16 +1070,44 @@ const setPatientProfileTab = (tabName) => {
   });
 };
 
-doctorRecordView?.addEventListener('click', (event) => {
+doctorRecordView?.addEventListener('click', async (event) => {
   const tab = event.target.closest('[data-profile-tab]');
   if (tab) {
     setPatientProfileTab(tab.dataset.profileTab);
     return;
   }
   if (event.target.closest('[data-profile-exit]')) {
-    document.dispatchEvent(new CustomEvent('patient-profile-exit'));
-    showView('dashboard');
-    history.replaceState(null, '', '#dashboard');
+    showView('inicio');
+    history.replaceState(null, '', '#inicio');
+    return;
+  }
+  const resendButton = event.target.closest('[data-resend-invitation]');
+  if (resendButton) {
+    await window.NexoSubmitLock.withLock(resendButton, async () => {
+      try {
+        const response = await fetch(
+          `/principal/pacientes/${encodeURIComponent(resendButton.dataset.resendInvitation)}/invitacion/reenviar/`,
+          {
+            method: 'POST',
+            headers: {
+              Accept: 'application/json',
+              'X-CSRFToken': document.querySelector('meta[name="csrf-token"]')?.content || '',
+            },
+          },
+        );
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+          throw new Error(data.message || 'No se pudo reenviar la invitación.');
+        }
+        window.showSuccess('Invitación enviada', data.message);
+        await window.refreshDoctorPatientRecord?.(resendButton.dataset.resendInvitation);
+      } catch (error) {
+        window.showAlert(
+          'No se pudo reenviar la invitación',
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+    }, { label: 'Enviando…' });
     return;
   }
   const formButton = event.target.closest('[data-profile-form]');
@@ -1179,52 +1146,46 @@ doctorRecordView?.addEventListener('submit', async (event) => {
   const form = event.target.closest('.session-reschedule-form');
   if (!form) return;
   event.preventDefault();
+  if (!form.reportValidity()) return;
 
-  const submitButton = form.querySelector('[type="submit"]');
   const feedback = form.querySelector('.session-reschedule-feedback');
-  submitButton.disabled = true;
   feedback.textContent = 'Guardando cambio...';
 
-  try {
-    const response = await fetch(`/principal/pacientes/${form.dataset.patientId}/sesiones/${form.dataset.sessionId}/reagendar/`, {
-      method: 'POST',
-      headers: {
-        'X-CSRFToken': document.querySelector('meta[name="csrf-token"]')?.content || getCookie('csrftoken'),
-        'X-Requested-With': 'XMLHttpRequest',
-        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-      },
-      body: new URLSearchParams(new FormData(form)).toString(),
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo reagendar la cita.');
+  await window.NexoSubmitLock.withLock(form, async () => {
+    try {
+      const response = await fetch(`/principal/pacientes/${form.dataset.patientId}/sesiones/${form.dataset.sessionId}/reagendar/`, {
+        method: 'POST',
+        headers: {
+          'X-CSRFToken': document.querySelector('meta[name="csrf-token"]')?.content || getCookie('csrftoken'),
+          'X-Requested-With': 'XMLHttpRequest',
+          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+        },
+        body: new URLSearchParams(new FormData(form)).toString(),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo reagendar la cita.');
 
-    const date = form.closest('.record-session-item').querySelector('.record-session-date');
-    date.dateTime = data.fecha;
-    date.textContent = data.fecha_display;
-    form.elements.fecha.value = data.fecha_local;
-    feedback.textContent = 'Cita reagendada correctamente.';
-    window.dispatchEvent(new CustomEvent('calendar-session-date-updated', {
-      detail: { sessionId: data.session_id, sessionDateLocal: data.fecha_local },
-    }));
-    window.refreshDoctorDashboard?.();
-    window.showSuccess('Sesión actualizada', 'La nueva fecha ya aparece en el calendario.');
-  } catch (error) {
-    feedback.textContent = error.message;
-    window.showAlert('No se pudo reagendar la sesión', error.message);
-  } finally {
-    submitButton.disabled = false;
-  }
+      const date = form.closest('.record-session-item').querySelector('.record-session-date');
+      date.dateTime = data.fecha;
+      date.textContent = data.fecha_display;
+      form.elements.fecha.value = data.fecha_local;
+      feedback.textContent = 'Cita reagendada correctamente.';
+      window.dispatchEvent(new CustomEvent('calendar-session-date-updated', {
+        detail: { sessionId: data.session_id, sessionDateLocal: data.fecha_local },
+      }));
+      window.refreshDoctorDashboard?.();
+      window.showSuccess('Sesión actualizada', 'La nueva fecha ya aparece en el calendario.');
+    } catch (error) {
+      feedback.textContent = error.message;
+      window.showAlert('No se pudo reagendar la sesión', error.message);
+    }
+  }, { label: 'Guardando…' });
 });
 
-document.querySelectorAll('.patient-card[data-patient-id]').forEach((card) => {
-  const openRecord = () => loadPatientRecord(card.dataset.patientId);
-  card.addEventListener('click', openRecord);
-  card.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      openRecord();
-    }
-  });
+document.getElementById('doctorPatientsList')?.addEventListener('click', (event) => {
+  const card = event.target.closest('.patient-card[data-patient-id]');
+  if (!card || event.target.closest('[data-open-patient-record]')) return;
+  loadPatientRecord(card.dataset.patientId);
 });
 
 /* Keep compatibility with cards rendered by older cached templates. */
@@ -1355,6 +1316,10 @@ if (remindersView) {
       reminderList.append(item);
 
       activeSwitch.addEventListener('change', async () => {
+        if (activeSwitch.dataset.submitting === 'true') {
+          activeSwitch.checked = reminder.activo;
+          return;
+        }
         const nextState = activeSwitch.checked;
         const validationError = validateReminder(reminder.hora, nextState, reminder.id);
         if (validationError) {
@@ -1362,25 +1327,24 @@ if (remindersView) {
           showAlert('No se pudo activar el recordatorio', validationError);
           return;
         }
-        activeSwitch.disabled = true;
-        try {
-          await reminderRequest(`${remindersEndpoint}${reminder.id}/activo/`, {
-            method: 'PATCH',
-            body: JSON.stringify({ activo: nextState }),
-          });
-          if (await loadPatientReminders()) {
-            setReminderFeedback('Se actualizó el estado del recordatorio.');
-            window.showSuccess('Recordatorio actualizado', 'Se guardaron los cambios.');
+        await window.NexoSubmitLock.withLock(activeSwitch, async () => {
+          try {
+            await reminderRequest(`${remindersEndpoint}${reminder.id}/activo/`, {
+              method: 'PATCH',
+              body: JSON.stringify({ activo: nextState }),
+            });
+            if (await loadPatientReminders()) {
+              setReminderFeedback('Se actualizó el estado del recordatorio.');
+              window.showSuccess('Recordatorio actualizado', 'Se guardaron los cambios.');
+            }
+          } catch (error) {
+            activeSwitch.checked = reminder.activo;
+            showAlert(
+              'No se pudo cambiar el estado',
+              error instanceof Error ? error.message : String(error),
+            );
           }
-        } catch (error) {
-          activeSwitch.checked = reminder.activo;
-          showAlert(
-            'No se pudo cambiar el estado',
-            error instanceof Error ? error.message : String(error),
-          );
-        } finally {
-          activeSwitch.disabled = false;
-        }
+        }, { label: 'Actualizando…' });
       });
 
       editButton.addEventListener('click', () => {
@@ -1400,8 +1364,7 @@ if (remindersView) {
         showConfirm(
           'Eliminar recordatorio',
           `¿Quieres eliminar el recordatorio de las ${reminder.hora}?`,
-          async () => {
-            deleteButton.disabled = true;
+          () => window.NexoSubmitLock.withLock(deleteButton, async () => {
             try {
               await reminderRequest(`${remindersEndpoint}${reminder.id}/`, { method: 'DELETE' });
               if (editingReminderId === reminder.id) resetReminderForm();
@@ -1410,13 +1373,12 @@ if (remindersView) {
                 window.showSuccess('Recordatorio eliminado', `Se eliminó el recordatorio de las ${reminder.hora}.`);
               }
             } catch (error) {
-              deleteButton.disabled = false;
               showAlert(
                 'No se pudo eliminar el recordatorio',
                 error instanceof Error ? error.message : String(error),
               );
             }
-          },
+          }, { label: 'Eliminando…' }),
         );
       });
     });
@@ -1475,29 +1437,27 @@ if (remindersView) {
       return;
     }
 
-    const submitButton = reminderForm.querySelector('[type="submit"]');
-    submitButton.disabled = true;
     const wasEditing = editingReminderId !== null;
     const payload = { hora: reminderHour.value, dias_semana: days };
     const url = wasEditing
       ? `${remindersEndpoint}${editingReminderId}/`
       : remindersEndpoint;
-    try {
-      await reminderRequest(url, {
-        method: wasEditing ? 'PATCH' : 'POST',
-        body: JSON.stringify(payload),
-      });
-      resetReminderForm();
-      if (await loadPatientReminders()) {
-        const message = wasEditing ? 'Se guardaron los cambios.' : 'Se creó el recordatorio.';
-        setReminderFeedback(message);
-        window.showSuccess(wasEditing ? 'Recordatorio actualizado' : 'Recordatorio creado', message);
+    await window.NexoSubmitLock.withLock(reminderForm, async () => {
+      try {
+        await reminderRequest(url, {
+          method: wasEditing ? 'PATCH' : 'POST',
+          body: JSON.stringify(payload),
+        });
+        resetReminderForm();
+        if (await loadPatientReminders()) {
+          const message = wasEditing ? 'Se guardaron los cambios.' : 'Se creó el recordatorio.';
+          setReminderFeedback(message);
+          window.showSuccess(wasEditing ? 'Recordatorio actualizado' : 'Recordatorio creado', message);
+        }
+      } catch (error) {
+        setReminderFormError(error instanceof Error ? error.message : String(error));
       }
-    } catch (error) {
-      setReminderFormError(error instanceof Error ? error.message : String(error));
-    } finally {
-      submitButton.disabled = false;
-    }
+    }, { label: wasEditing ? 'Guardando…' : 'Creando…' });
   });
 
   reminderCancelEdit.addEventListener('click', resetReminderForm);
@@ -1737,28 +1697,30 @@ const bindRoutineButtons = () => {
     button.dataset.bound = 'true';
     button.addEventListener('click', async () => {
       if (button.dataset.completeUrl) {
-        if (button.disabled) return;
-        button.disabled = true;
         try {
-          const response = await fetch(button.dataset.completeUrl, {
-            method: 'POST',
-            headers: {
-              'X-CSRFToken': getCookie('csrftoken') || document.querySelector('meta[name="csrf-token"]')?.content,
-              'X-Requested-With': 'XMLHttpRequest',
-            },
-          });
-          const data = await response.json();
-          if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo actualizar la rutina.');
+          const data = await window.NexoSubmitLock.withLock(button, async () => {
+            const response = await fetch(button.dataset.completeUrl, {
+              method: 'POST',
+              headers: {
+                'X-CSRFToken': getCookie('csrftoken') || document.querySelector('meta[name="csrf-token"]')?.content,
+                'X-Requested-With': 'XMLHttpRequest',
+              },
+            });
+            const result = await response.json();
+            if (!response.ok || !result.success) {
+              throw new Error(result.error || 'No se pudo actualizar la rutina.');
+            }
+            return result;
+          }, { label: 'Guardando…' });
+          if (!data) return;
           button.classList.toggle('is-completed', data.completed);
           button.textContent = data.completed ? '✓ Completada' : 'Marcar rutina completada';
-          button.disabled = false;
           renderProgress();
           await loadHistory();
           window.showSuccess('Rutina actualizada', data.completed
             ? 'La rutina se marcó como completada.'
             : 'La rutina volvió a quedar pendiente.');
         } catch (error) {
-          button.disabled = false;
           window.showAlert('No se pudo actualizar la rutina', error.message);
         }
         return;
@@ -1813,6 +1775,9 @@ if (openVideoSafetyTips && videoSafetyTips) {
 }
 
 function showView(viewName) {
+  if (viewName !== 'diagnostico') {
+    document.dispatchEvent(new CustomEvent('patient-profile-exit'));
+  }
   appViews.forEach((view) => {
     const isActive = view.dataset.view === viewName;
     view.classList.toggle("active", isActive);
@@ -2194,12 +2159,6 @@ const proTourSteps = [
   ...(document.body.dataset.currentUserRole === "doctor" ? [
     {
       view: "dashboard",
-      selector: "#rescheduleRequestsCard",
-      title: "Revisa solicitudes de cambio",
-      description: "Consulta las solicitudes de tus pacientes. Puedes aprobarlas, rechazarlas o proponer otra fecha y enviar una respuesta.",
-    },
-    {
-      view: "dashboard",
       selector: ".dashboard-kpis",
       title: "Indicadores de seguimiento",
       description: "Revisa de un vistazo los pacientes activos, el progreso promedio, el dolor promedio y el cumplimiento de objetivos.",
@@ -2207,8 +2166,8 @@ const proTourSteps = [
     {
       view: "dashboard",
       selector: ".dashboard-filters",
-      title: "Filtra y ordena los datos",
-      description: "Limita el análisis por paciente, rango de fechas y estado del tratamiento. También puedes ordenar los resultados; “Limpiar filtros” restablece la vista.",
+      title: "Filtra el análisis",
+      description: "Limita el análisis por paciente, rango de fechas y estado del tratamiento. “Limpiar filtros” restablece la vista.",
     },
     {
       view: "dashboard",
@@ -2240,42 +2199,6 @@ const proTourSteps = [
       title: "Estado actual y objetivos clínicos",
       description: "Compara los valores clínicos registrados con las metas definidas para cada paciente.",
     },
-    {
-      view: "dashboard",
-      selector: "#dashboardPatientSummary",
-      title: "Resumen de pacientes",
-      description: "Consulta el progreso, dolor actual, sesiones y última sesión de cada paciente. El enlace permite volver a administrar pacientes.",
-    },
-    {
-      view: "dashboard",
-      selector: "#evaluationForm",
-      title: "Registra una evaluación",
-      description: "Selecciona al paciente e ingresa el dolor EVA. También puedes registrar una métrica clínica, su valor y unidad antes de guardar.",
-    },
-    {
-      view: "dashboard",
-      selector: "#goalForm",
-      title: "Define un objetivo terapéutico",
-      description: "Elige un paciente, describe el objetivo y la métrica, indica si el valor debe aumentar o reducirse y guarda el valor meta.",
-    },
-    {
-      view: "dashboard",
-      selector: "#sessionForm",
-      title: "Agenda una sesión",
-      description: "Selecciona al paciente y uno de sus objetivos, define fecha, duración y enlace o ubicación para agregar la sesión al calendario.",
-    },
-    {
-      view: "dashboard",
-      selector: "#routineForm",
-      title: "Asigna una rutina",
-      description: "Elige un paciente, selecciona una rutina del catálogo e indica la fecha programada.",
-    },
-    {
-      view: "dashboard",
-      selector: "#dashboardPendingSessionsCard",
-      title: "Actualiza el estado de las sesiones",
-      description: "Marca una sesión como completada, cancelada o no asistida. Solo las programadas pueden cambiar de estado.",
-    },
   ] : []),
   ...(document.body.dataset.currentUserRole === "doctor" ? [] : [
     {
@@ -2293,11 +2216,11 @@ const proTourSteps = [
   ]),
   {
     view: "inicio",
-    selector: document.body.dataset.currentUserRole === "doctor" ? ".patients-panel" : ".progress-panel",
-    fallbackSelector: document.body.dataset.currentUserRole === "doctor" ? ".patients-list" : ".home-side",
-    title: document.body.dataset.currentUserRole === "doctor" ? "Inicio: pacientes asignados" : "Mi progreso y gráfica de avance",
+    selector: document.body.dataset.currentUserRole === "doctor" ? ".doctor-home-summary" : ".progress-panel",
+    fallbackSelector: document.body.dataset.currentUserRole === "doctor" ? ".doctor-home-section" : ".home-side",
+    title: document.body.dataset.currentUserRole === "doctor" ? "Tu consulta de hoy" : "Mi progreso y gráfica de avance",
     description: document.body.dataset.currentUserRole === "doctor"
-    ? "En este panel puedes revisar la lista de pacientes, su etapa y porcentaje de avance."
+    ? "Aquí tienes el resumen operativo de la consulta y las sesiones de hoy."
     : "La escala muestra las etapas de recuperación y la gráfica representa el porcentaje de avance registrado a lo largo del tiempo.",
   },
   ...(document.body.dataset.currentUserRole === "doctor" ? [] : [
@@ -2318,34 +2241,38 @@ const proTourSteps = [
   ]),
   {
     view: "inicio",
-    selector: document.body.dataset.currentUserRole === "doctor" ? ".doctor-filters" : ".quick-panel",
-    title: document.body.dataset.currentUserRole === "doctor" ? "Accede a tus pacientes" : "Accesos rápidos",
+    selector: document.body.dataset.currentUserRole === "doctor" ? ".doctor-quick-actions" : ".quick-panel",
+    title: document.body.dataset.currentUserRole === "doctor" ? "Acciones de consulta" : "Accesos rápidos",
     description: document.body.dataset.currentUserRole === "doctor"
-    ? "Desde Inicio puedes filtrar la lista, abrir el expediente de un paciente o añadir uno."
+    ? "Abre los formularios para agendar, asignar una rutina, registrar una evaluación o añadir un paciente."
     : "Estos botones te llevan directamente a la biblioteca de Videos y a tu Historial.",
   },
   {
     view: "inicio",
-    selector: document.body.dataset.currentUserRole === "doctor" ? "#doctorPatientFilter" : ".quick-panel .quick-link",
-    title: document.body.dataset.currentUserRole === "doctor" ? "Filtra pacientes por etapa" : "Abre Videos o Historial",
+    selector: document.body.dataset.currentUserRole === "doctor" ? "#doctorPatientsTitle" : ".quick-panel .quick-link",
+    title: document.body.dataset.currentUserRole === "doctor" ? "Pacientes asignados" : "Abre Videos o Historial",
     description: document.body.dataset.currentUserRole === "doctor"
-    ? "Filtra la lista según la etapa de progreso del paciente."
+    ? "Consulta dolor actual, asistencia y última sesión; filtra por etapa y ordena por progreso, sesiones, última sesión, nombre o edad."
     : "Usa “Explorar videos de ejercicios” para buscar rutinas, o “Ver mi historial” para consultar tu actividad.",
   },
   ...(document.body.dataset.currentUserRole === "doctor" ? [
     {
       view: "inicio",
-      selector: "#doctorPatientSort",
-      title: "Ordena la lista de pacientes",
-      description: "Elige si quieres ordenar por avance, edad o nombre, de mayor a menor o en orden alfabético.",
+      selector: "#dashboardPendingSessionsCard",
+      title: "Gestiona sesiones programadas",
+      description: "Las citas vencidas sin cerrar aparecen primero. Puedes marcarlas completadas, indicar que el paciente no asistió o cancelarlas.",
     },
-  ] : []),
-  ...(document.body.dataset.currentUserRole === "doctor" ? [
+    {
+      view: "rutinas",
+      selector: ".routine-template-card",
+      title: "Gestiona tus rutinas",
+      description: "Crea y ordena plantillas reutilizables. Desde Inicio o Rutinas puedes abrir el formulario para asignarlas.",
+    },
     {
       view: "inicio",
-      selector: "#toggleAddPatientForm",
-      title: "Añade o asigna un paciente",
-      description: "Pulsa “Añadir paciente” para mostrar el formulario. Puedes asignar a un paciente registrado o introducir los datos de uno nuevo.",
+      selector: ".reschedule-requests-card",
+      title: "Revisa solicitudes de sesión",
+      description: "Responde las solicitudes pendientes de cambio de sesión desde Inicio.",
     },
     {
       view: "inicio",
@@ -3075,6 +3002,7 @@ const avatarEditorError = document.getElementById("avatarEditorError");
 const nombreInput = document.getElementById("profileName");
 const emailInput = document.getElementById("profileEmail");
 const telefonoInput = document.getElementById("profilePhone");
+const edadInput = document.getElementById("profileAge");
 const currentPasswordInput = document.getElementById("currentPassword");
 const newPasswordInput = document.getElementById("newPassword");
 const confirmPasswordInput = document.getElementById("confirmPassword");
@@ -3272,60 +3200,54 @@ if (cambiarFotoButton && fotoInput) {
       if (event.key === 'Escape' && !avatarEditor.hidden) closeAvatarEditor();
     });
     acceptAvatarEdit.addEventListener('click', async () => {
-      acceptAvatarEdit.disabled = true;
-      acceptAvatarEdit.textContent = 'Guardando…';
       avatarEditorError.hidden = true;
-      try {
-        await uploadCroppedImage();
-      } catch (error) {
-        avatarEditorError.textContent = error instanceof Error ? error.message : String(error);
-        avatarEditorError.hidden = false;
-      } finally {
-        acceptAvatarEdit.disabled = false;
-        acceptAvatarEdit.textContent = 'Aceptar';
-      }
+      await window.NexoSubmitLock.withLock(acceptAvatarEdit, async () => {
+        try {
+          await uploadCroppedImage();
+        } catch (error) {
+          avatarEditorError.textContent = error instanceof Error ? error.message : String(error);
+          avatarEditorError.hidden = false;
+        }
+      }, { label: 'Guardando…' });
     });
   }
 }
 
 if (resetAvatarButton) {
   resetAvatarButton.addEventListener('click', async () => {
-    resetAvatarButton.disabled = true;
-    const buttonText = resetAvatarButton.textContent;
-    resetAvatarButton.textContent = 'Restableciendo…';
-    try {
-      const csrfToken = getCookie('csrftoken')
-        || document.querySelector('meta[name="csrf-token"]')?.content;
-      const response = await fetch('/principal/api/reset-photo/', {
-        method: 'POST',
-        headers: { 'X-CSRFToken': csrfToken },
-      });
-      const contentType = response.headers.get('content-type') || '';
-      if (!contentType.includes('application/json')) {
-        if (response.redirected || response.status === 401) {
-          throw new Error('Tu sesión expiró. Inicia sesión nuevamente y vuelve a intentar.');
+    await window.NexoSubmitLock.withLock(resetAvatarButton, async () => {
+      try {
+        const csrfToken = getCookie('csrftoken')
+          || document.querySelector('meta[name="csrf-token"]')?.content;
+        const response = await fetch('/principal/api/reset-photo/', {
+          method: 'POST',
+          headers: { 'X-CSRFToken': csrfToken },
+        });
+        const contentType = response.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+          if (response.redirected || response.status === 401) {
+            throw new Error('Tu sesión expiró. Inicia sesión nuevamente y vuelve a intentar.');
+          }
+          if (response.status === 403) {
+            throw new Error('La verificación de seguridad rechazó la solicitud. Recarga la página y vuelve a intentar.');
+          }
+          throw new Error(`El servidor respondió con un formato inesperado (HTTP ${response.status}).`);
         }
-        if (response.status === 403) {
-          throw new Error('La verificación de seguridad rechazó la solicitud. Recarga la página y vuelve a intentar.');
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+          throw new Error(data.error || 'No se pudo restablecer la foto.');
         }
-        throw new Error(`El servidor respondió con un formato inesperado (HTTP ${response.status}).`);
-      }
-      const data = await response.json();
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || 'No se pudo restablecer la foto.');
-      }
 
-      avatarImage.removeAttribute('src');
-      avatarImage.hidden = true;
-      avatarInitial.hidden = false;
-      showProfileSuccess('Foto restablecida al avatar predeterminado.');
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      showAlert('Error', message);
-    } finally {
-      resetAvatarButton.textContent = buttonText;
-      resetAvatarButton.disabled = !avatarImage.src || avatarImage.hidden;
-    }
+        avatarImage.removeAttribute('src');
+        avatarImage.hidden = true;
+        avatarInitial.hidden = false;
+        showProfileSuccess('Foto restablecida al avatar predeterminado.');
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        showAlert('Error', message);
+      }
+    }, { label: 'Restableciendo…' });
+    resetAvatarButton.disabled = !avatarImage.src || avatarImage.hidden;
   });
 }
 
@@ -3533,27 +3455,29 @@ if (changePasswordButton) {
       return;
     }
 
-    try {
-      const response = await fetch('/principal/api/change-password/', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-CSRFToken': getCookie('csrftoken'),
-        },
-        body: JSON.stringify({ currentPassword, newPassword, confirmPassword }),
-      });
-      const data = await response.json();
-      if (!response.ok || !data.success) {
-        showAlert("Error", data.error || "No se pudo cambiar la contraseña");
-        return;
+    await window.NexoSubmitLock.withLock(changePasswordButton, async () => {
+      try {
+        const response = await fetch('/principal/api/change-password/', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': getCookie('csrftoken'),
+          },
+          body: JSON.stringify({ currentPassword, newPassword, confirmPassword }),
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+          showAlert("Error", data.error || "No se pudo cambiar la contraseña");
+          return;
+        }
+        showProfileSuccess("Contraseña cambiada correctamente.");
+        currentPasswordInput.value = "";
+        newPasswordInput.value = "";
+        confirmPasswordInput.value = "";
+      } catch (error) {
+        showAlert("Error", "Error al cambiar la contraseña: " + error);
       }
-      showProfileSuccess("Contraseña cambiada correctamente.");
-      currentPasswordInput.value = "";
-      newPasswordInput.value = "";
-      confirmPasswordInput.value = "";
-    } catch (error) {
-      showAlert("Error", "Error al cambiar la contraseña: " + error);
-    }
+    }, { label: 'Guardando…' });
   });
 }
 
@@ -3566,39 +3490,41 @@ if (profileForm && saveButton) {
 
   saveButton.addEventListener('click', async () => {
     if (!profileForm.reportValidity()) return;
-    saveButton.disabled = true;
-    try {
-      const response = await fetch('/principal/api/update-profile/', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-CSRFToken': getCookie('csrftoken'),
-        },
-        body: JSON.stringify({
-          nombre: nombreInput.value.trim(),
-          email: emailInput.value.trim(),
-          telefono: telefonoInput.value.trim(),
-        }),
-      });
-      const data = await response.json();
-      if (!response.ok || !data.success) {
-        showAlert("Error", data.error || "No se pudieron guardar los cambios");
-        return;
-      }
-      showProfileSuccess("Cambios del perfil guardados correctamente.");
-      if (data.email && data.email.toLowerCase() !== currentUser) {
-        document.body.dataset.currentUser = data.email;
-        try {
-          sessionStorage.setItem('nexorev_current_user', data.email.toLowerCase());
-        } catch {
-          window.showAlert('Perfil actualizado', 'Los cambios se guardaron, pero no se pudo actualizar el correo guardado en esta pestaña.');
+    await window.NexoSubmitLock.withLock(saveButton, async () => {
+      try {
+        const response = await fetch('/principal/api/update-profile/', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': getCookie('csrftoken'),
+          },
+          body: JSON.stringify({
+            nombre: nombreInput.value.trim(),
+            email: emailInput.value.trim(),
+            telefono: telefonoInput.value.trim(),
+            edad: edadInput.value.trim(),
+          }),
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+          showAlert("Error", data.error || "No se pudieron guardar los cambios");
+          return;
         }
+        if (data.telefono) telefonoInput.value = data.telefono;
+        if (data.edad !== undefined && data.edad !== null) edadInput.value = data.edad;
+        showProfileSuccess("Cambios del perfil guardados correctamente.");
+        if (data.email && data.email.toLowerCase() !== currentUser) {
+          document.body.dataset.currentUser = data.email;
+          try {
+            sessionStorage.setItem('nexorev_current_user', data.email.toLowerCase());
+          } catch {
+            window.showAlert('Perfil actualizado', 'Los cambios se guardaron, pero no se pudo actualizar el correo guardado en esta pestaña.');
+          }
+        }
+      } catch (error) {
+        showAlert("Error", "Error al guardar los cambios: " + error);
       }
-    } catch (error) {
-      showAlert("Error", "Error al guardar los cambios: " + error);
-    } finally {
-      saveButton.disabled = false;
-    }
+    }, { label: 'Guardando…' });
   });
 }
 

@@ -77,28 +77,41 @@ No uses la contraseña normal de Gmail ni guardes estas variables en el código.
 La aplicación diferencia entre cuentas de paciente y médico. Cada rol recibe
 una experiencia adaptada y el acceso se protege mediante middleware.
 
-### Dashboard médico y pacientes asignados
+### Inicio médico y Dashboard analítico
 
-El médico puede consultar sus pacientes asignados en un dashboard con métricas
-de pacientes activos, avance promedio, dolor EVA y cumplimiento de objetivos.
-Incluye tablas y gráficas de evolución del dolor, objetivos, asistencia a
-sesiones, progreso por paciente y valores clínicos frente a sus metas. Los
-filtros permiten seleccionar paciente, fechas y estado del tratamiento, y la
-tabla se puede ordenar por progreso, sesiones atendidas o última sesión.
+El Inicio del médico reúne el resumen de la consulta, las acciones rápidas,
+solicitudes pendientes, sesiones programadas, retroalimentación reciente de
+rutinas y pacientes asignados. Desde sus modales se pueden agendar sesiones,
+asignar rutinas, registrar evaluaciones y añadir pacientes. El expediente de
+cada paciente ofrece sus datos clínicos y permite definir objetivos con el
+paciente ya seleccionado.
 
-Las evaluaciones históricas y objetivos se guardan en `EvaluacionClinica` y
-`ObjetivoTerapeutico`. Desde el dashboard se pueden registrar evaluaciones
-clínicas, definir objetivos, agendar sesiones y marcar citas vencidas como
-realizadas. Cada objetivo permite indicar si se cumple al alcanzar/superar la
-meta o al reducir la métrica hasta ese valor. Las gráficas consultan la base
-de datos y se refrescan automáticamente cada minuto. La asignación se guarda
-mediante `doctor_id` y los endpoints del dashboard limitan la consulta y
-escritura al especialista asignado.
+El Dashboard es de análisis y solo lectura: muestra métricas de pacientes
+activos, avance promedio, dolor EVA y cumplimiento de objetivos, además de
+gráficas de evolución del dolor, objetivos, asistencia a sesiones, progreso
+por paciente y valores clínicos frente a sus metas. Sus filtros permiten
+seleccionar paciente, fechas y estado del tratamiento; las gráficas se
+actualizan automáticamente cada minuto. El Calendario también permite agendar
+una sesión para el día seleccionado.
+
+Las métricas clínicas viven en el catálogo global `Metrica`, con nombre,
+unidad, dirección de mejora y límites opcionales. Los médicos activos pueden
+añadir métricas; los nombres no se duplican al cambiar mayúsculas/minúsculas.
+El catálogo incluye una única métrica EVA, creada automáticamente cuando se
+guarda una evaluación, y cada evaluación puede guardar varias `MedicionClinica`.
+Los objetivos `ObjetivoTerapeutico` se enlazan a una métrica del catálogo y
+mantienen su criterio propio: alcanzar/superar la meta o reducir hasta ese
+valor. El cumplimiento usa la última medición de esa métrica por fecha de
+evaluación y PK, comparando valores decimales. Los campos de texto antiguos de
+métrica/unidad se conservan temporalmente, pero la aplicación ya no los escribe.
+Las evaluaciones, objetivos, sesiones y asignaciones siguen limitados a
+pacientes del médico asignado mediante `doctor_id`.
 
 Los datos antiguos de dolor disponibles en el diagnóstico del paciente se
 utilizan como punto histórico cuando aún no hay evaluaciones clínicas nuevas.
-La comparación de objetivos toma la evaluación más reciente de la misma
-métrica y unidad.
+Los objetivos usan la métrica y unidad del catálogo; EVA también puede ser una
+meta terapéutica. Cada sesión puede asociarse a un objetivo o programarse como
+sesión general.
 
 ### Plantillas, asignaciones y seguimiento de rutinas
 
@@ -113,14 +126,14 @@ notas del médico— por lo que cambiar una plantilla no altera las indicaciones
 de asignaciones existentes. Las ocurrencias se generan según el calendario
 seleccionado. El paciente puede consultar sus ejercicios por fecha y marcar
 cada ocurrencia como completada, registrando dolor EVA de 0 a 10, dificultad y
-un comentario opcional. El médico consulta esa retroalimentación en el
-dashboard y en el expediente del paciente.
+un comentario opcional. El médico consulta las cinco respuestas más recientes
+en Inicio y el historial completo en Rutinas y en el expediente del paciente.
 
 ### Sesiones y solicitudes de reagendamiento
 
 Las sesiones incluyen estado (programada, completada, cancelada o no asistió),
-duración, enlace de videollamada o ubicación y un objetivo terapéutico del
-paciente con nota opcional. El calendario distingue los estados; una solicitud
+duración, enlace de videollamada o ubicación y un objetivo terapéutico opcional
+del paciente; sin objetivo se registra como “Sesión general”. El calendario distingue los estados; una solicitud
 pendiente se muestra a partir del historial de `SolicitudReagendamiento`, sin
 convertirla en un estado almacenado de la sesión.
 

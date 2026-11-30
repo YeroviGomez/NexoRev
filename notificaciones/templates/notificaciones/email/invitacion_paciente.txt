@@ -1,0 +1,8 @@
+Hola {{ paciente_nombre }},
+
+{{ especialista_nombre }} creó tu cuenta para que puedas usar Nexo ReV.
+
+Crear mi contraseña:
+{{ enlace_invitacion }}
+
+El enlace estará disponible durante {{ vigencia_dias }} días y dejará de funcionar después de crear tu contraseña.

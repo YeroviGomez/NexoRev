@@ -475,21 +475,23 @@
   const dismissNotice = document.getElementById('dismissMedicalChangeNotice');
   if (notice && dismissNotice) {
     dismissNotice.addEventListener('click', async () => {
-      try {
-        const response = await fetch(notice.dataset.dismissUrl, {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: {
-            'X-CSRFToken': document.querySelector('meta[name="csrf-token"]')?.content || '',
-            'X-Requested-With': 'XMLHttpRequest',
-          },
-        });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || 'No se pudo descartar el aviso.');
-        notice.hidden = true;
-      } catch (error) {
-        showStatus(error.message, true);
-      }
+      await window.NexoSubmitLock.withLock(dismissNotice, async () => {
+        try {
+          const response = await fetch(notice.dataset.dismissUrl, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+              'X-CSRFToken': document.querySelector('meta[name="csrf-token"]')?.content || '',
+              'X-Requested-With': 'XMLHttpRequest',
+            },
+          });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.error || 'No se pudo descartar el aviso.');
+          notice.hidden = true;
+        } catch (error) {
+          showStatus(error.message, true);
+        }
+      });
     });
   }
 

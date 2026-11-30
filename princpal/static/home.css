@@ -114,6 +114,7 @@
 .doctor-record-view { padding: 1.5rem; }
 .doctor-record-view h3 { margin: 1.2rem 0 0.5rem; }
 .record-empty { color: var(--muted); }
+.patient-invitation-pending { width: fit-content; margin: 0.8rem 0 0.4rem; padding: 0.3rem 0.65rem; border-radius: 999px; color: #854d0e; background: #fef3c7; font-size: 0.82rem; font-weight: 700; }
 .doctor-record-chart { width: 100%; min-height: 170px; margin-top: 0.7rem; }
 .doctor-profile-heading { padding-bottom: 1rem; border-bottom: 1px solid var(--line); }
 .doctor-profile-heading h3 { margin-top: 0; }

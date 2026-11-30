@@ -46,11 +46,11 @@
         </label>
         <label>
           <span>Teléfono</span>
-          <input id="profilePhone" type="tel" value="{{ paciente.telefono|default:usuario.telefono|default:'' }}" maxlength="20">
+          <input id="profilePhone" type="tel" value="{% if usuario.role == 'paciente' and paciente %}{{ paciente.telefono|default:usuario.telefono|default:'' }}{% else %}{{ usuario.telefono|default:'' }}{% endif %}" maxlength="32" autocomplete="tel" placeholder="+503 2222-3333" required>
         </label>
         <label>
           <span>Edad</span>
-          <input type="number" value="35" disabled>
+          <input id="profileAge" type="number" value="{% if usuario.role == 'paciente' and paciente %}{{ paciente.edad|default:usuario.edad|default:'' }}{% else %}{{ usuario.edad|default:'' }}{% endif %}" min="{% if usuario.role == 'doctor' %}18{% else %}1{% endif %}" max="120" step="1" required>
         </label>
       </div>
 

@@ -33,12 +33,12 @@
       const navigationEntries = performance.getEntriesByType('navigation');
       const isBackForward = (navigationEntries.length && navigationEntries[0].type === 'back_forward')
         || (performance.navigation && performance.navigation.type === 2);
-      if (event.persisted || isBackForward) {
+      if (!event.persisted && isBackForward) {
         window.location.reload();
       }
     });
   </script>
-  <link rel="stylesheet" href="{% static 'estilo.css' %}?v=63">
+  <link rel="stylesheet" href="{% static 'estilo.css' %}?v=66">
   <meta name="csrf-token" content="{{ csrf_token }}">
   <script src="https://unpkg.com/htmx.org@2.0.4"></script>
 </head>
@@ -54,7 +54,11 @@
     {% if usuario and usuario.role == 'paciente' %}
       {% include "principal/recordatorios.html" %}
     {% endif %}
-    {% include "principal/home.html" %}
+    {% if usuario and usuario.role == 'doctor' %}
+      {% include "principal/home_doctor.html" %}
+    {% else %}
+      {% include "principal/home.html" %}
+    {% endif %}
     {% include "principal/diagnostico.html" %}
     {% include "principal/videos.html" %}
     {% include "principal/favoritos.html" %}
@@ -63,6 +67,9 @@
     {% include "principal/calendar.html" %}
   </main>
 
+  {% if usuario and usuario.role == 'doctor' %}
+    {% include "principal/partials/doctor_modals.html" %}
+  {% endif %}
   {% include "principal/tutorial.html" %}
   {% include "principal/security_tips.html" %}
   <div id="liveFeedbackToast" class="app-feedback-toast" role="status" aria-live="polite" aria-atomic="true" hidden>
@@ -90,13 +97,15 @@
 
   {% include "principal/scroll_to_top.html" %}
 
-  <script src="{% static 'princpal/js/principal.js' %}?v=64" defer></script>
+  <script src="{% static 'princpal/js/submit-lock.js' %}?v=2" defer></script>
+  <script src="{% static 'princpal/js/principal.js' %}?v=69" defer></script>
   {% if usuario and usuario.role == 'doctor' %}
-    <script src="{% static 'princpal/js/dashboard.js' %}?v=9" defer></script>
+    <script src="{% static 'princpal/js/dashboard.js' %}?v=14" defer></script>
+    <script src="{% static 'princpal/js/doctor-home.js' %}?v=4" defer></script>
   {% endif %}
   {% if usuario and usuario.role == 'paciente' %}
-    <script src="{% static 'princpal/js/mi-progreso.js' %}?v=4" defer></script>
+    <script src="{% static 'princpal/js/mi-progreso.js' %}?v=5" defer></script>
   {% endif %}
-  <script src="{% static 'princpal/js/security-questions.js' %}?v=1" defer></script>
+  <script src="{% static 'princpal/js/security-questions.js' %}?v=2" defer></script>
 </body>
 </html>

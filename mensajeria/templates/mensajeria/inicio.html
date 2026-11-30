@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="{% static 'base.css' %}">
   <link rel="stylesheet" href="{% static 'mensajeria/mensajeria.css' %}?v=2">
   <link rel="stylesheet" href="{% static 'mensajeria/videollamada.css' %}?v=4">
+  <link rel="stylesheet" href="{% static 'princpal/css/submit-lock.css' %}?v=2">
 </head>
 <body class="mensajeria-page{% if usuario.modo_oscuro %} dark-mode{% endif %}{% if usuario.role == 'paciente' %} mensajeria-paciente{% endif %}"
       data-role="{{ usuario.role }}"
@@ -78,7 +79,7 @@
           </header>
           <ol class="mensajeria-message-list" id="mensajeriaMessageList" role="log" aria-live="polite" aria-relevant="additions text" tabindex="0"></ol>
           <p class="mensajeria-chat-status" id="mensajeriaChatStatus" role="status" aria-live="polite"></p>
-          <form class="mensajeria-compose" id="mensajeriaCompose">
+          <form class="mensajeria-compose" id="mensajeriaCompose" data-no-lock>
             <label class="sr-only" for="mensajeriaText">Escribe un mensaje</label>
             <textarea id="mensajeriaText" rows="1" maxlength="2000" placeholder="Escribe un mensaje…" required></textarea>
             <button type="submit" aria-label="Enviar mensaje">
@@ -99,7 +100,7 @@
           </header>
           <ol class="mensajeria-message-list" id="mensajeriaMessageList" role="log" aria-live="polite" aria-relevant="additions text" tabindex="0"></ol>
           <p class="mensajeria-chat-status" id="mensajeriaChatStatus" role="status" aria-live="polite"></p>
-          <form class="mensajeria-compose" id="mensajeriaCompose">
+          <form class="mensajeria-compose" id="mensajeriaCompose" data-no-lock>
             <label class="sr-only" for="mensajeriaText">Escribe un mensaje</label>
             <textarea id="mensajeriaText" rows="1" maxlength="2000" placeholder="Escribe un mensaje…" required></textarea>
             <button type="submit" aria-label="Enviar mensaje">
@@ -116,8 +117,9 @@
   {% if usuario.role == 'doctor' %}
     {{ conversaciones|json_script:"mensajeria-conversaciones" }}
   {% endif %}
+  <script src="{% static 'princpal/js/submit-lock.js' %}?v=2" defer></script>
   <script src="{% static 'mensajeria/dispositivos.js' %}?v=2" defer></script>
   <script src="{% static 'mensajeria/videollamada.js' %}?v=9" defer></script>
-  <script src="{% static 'mensajeria/mensajeria.js' %}?v=2" defer></script>
+  <script src="{% static 'mensajeria/mensajeria.js' %}?v=3" defer></script>
 </body>
 </html>

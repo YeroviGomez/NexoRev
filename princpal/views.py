@@ -1,6 +1,9 @@
 from django.contrib import messages
+from django.contrib.auth.hashers import is_password_usable
+from django.core.cache import cache
+from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
-from django.http import Http404, HttpResponseForbidden, JsonResponse, StreamingHttpResponse
+from django.http import Http404, HttpResponse, HttpResponseForbidden, JsonResponse, StreamingHttpResponse
 from django.conf import settings
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import cache_control
@@ -30,6 +33,8 @@ from .forms import (
     DiagnosticoForm,
     EvaluacionClinicaForm,
     FotoPerfilForm,
+    MedicionClinicaFormSet,
+    MetricaForm,
     ObjetivoTerapeuticoForm,
     ProfileUpdateForm,
     RescheduleSessionForm,
@@ -42,6 +47,7 @@ from .models import (
     EjercicioPlantillaRutina,
     EjercicioRutinaAsignada,
     EvaluacionClinica,
+    Metrica,
     OcurrenciaRutina,
     ObjetivoTerapeutico,
     Paciente,
@@ -53,6 +59,11 @@ from .models import (
     SolicitudModificacionDiagnostico,
     Video,
     VideoView,
+)
+from .clinical_metrics import (
+    goal_completion_states,
+    load_measurements_for_evaluations,
+    measurements_by_evaluation,
 )
 
 from crear_cuenta.models import SECURITY_QUESTION_CHOICES, SecurityQuestion, Usuario
@@ -68,6 +79,16 @@ def request_prefers_json(request):
     return (
         'application/json' in request.headers.get('Accept', '')
         or request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+    )
+
+
+def patient_invitation_pending(paciente):
+    usuario = paciente.usuario
+    return bool(
+        usuario
+        and usuario.role == Usuario.ROLE_PACIENTE
+        and usuario.is_active
+        and not is_password_usable(usuario.password)
     )
 
 
@@ -429,27 +450,45 @@ def doctor_dashboard_data(doctor):
     )
     patient_ids = [patient.pk for patient in patients]
     user_ids = [patient.usuario_id for patient in patients if patient.usuario_id]
-    evaluations_by_patient = {patient_id: [] for patient_id in patient_ids}
-    for evaluation in EvaluacionClinica.objects.filter(
+    evaluations = list(EvaluacionClinica.objects.filter(
         paciente_id__in=patient_ids,
-    ).order_by('fecha', 'pk'):
+    ).order_by('fecha', 'pk'))
+    measurements = load_measurements_for_evaluations(evaluations)
+    measurement_payloads = measurements_by_evaluation(measurements)
+    evaluations_by_patient = {patient_id: [] for patient_id in patient_ids}
+    for evaluation in evaluations:
+        evaluation_measurements = measurement_payloads.get(evaluation.pk, [])
+        primary_measurement = next(
+            (measurement for measurement in evaluation_measurements if not measurement['isEva']),
+            None,
+        )
         evaluations_by_patient[evaluation.paciente_id].append({
             'date': timezone.localtime(evaluation.fecha).isoformat(),
             'pain': evaluation.nivel_dolor,
-            'metric': evaluation.metrica,
-            'value': float(evaluation.valor_actual) if evaluation.valor_actual is not None else None,
-            'unit': evaluation.unidad,
+            'metric': primary_measurement['name'] if primary_measurement else '',
+            'value': primary_measurement['value'] if primary_measurement else None,
+            'unit': primary_measurement['unit'] if primary_measurement else '',
+            'measurements': evaluation_measurements,
         })
 
+    goals = list(
+        ObjetivoTerapeutico.objects.filter(
+            paciente_id__in=patient_ids,
+        ).select_related('metrica_catalogo')
+    )
+    goal_states = goal_completion_states(goals, measurements=measurements)
     goals_by_patient = {patient_id: [] for patient_id in patient_ids}
-    for goal in ObjetivoTerapeutico.objects.filter(paciente_id__in=patient_ids):
+    for goal in goals:
+        metrica = goal.metrica_catalogo
         goals_by_patient[goal.paciente_id].append({
             'id': goal.pk,
             'name': goal.nombre,
-            'metric': goal.metrica,
+            'metricId': goal.metrica_catalogo_id,
+            'metric': metrica.nombre if metrica else '',
             'direction': goal.direccion,
             'target': float(goal.valor_objetivo),
-            'unit': goal.unidad,
+            'unit': metrica.unidad if metrica else '',
+            'completedGlobal': goal_states[goal.pk]['completed'],
             'createdAt': timezone.localtime(goal.creado_en).isoformat(),
         })
 
@@ -496,12 +535,17 @@ def doctor_dashboard_data(doctor):
         data.append({
             'id': patient.pk,
             'name': patient.nombre,
+            'age': patient.edad,
+            'affectedZone': patient.zona_afectada,
             'progress': patient.avance,
             'progressHistory': patient.historial_avance or [{
                 'fecha': timezone.localtime(patient.fecha_registro).isoformat(),
                 'avance': patient.avance,
             }],
             'state': patient.estado,
+            'stateDisplay': patient.get_estado_display(),
+            'stateColor': patient.color_estado,
+            'invitationPending': patient_invitation_pending(patient),
             'diagnosisPain': diagnosis.nivel_dolor if diagnosis else None,
             'diagnosisDate': timezone.localtime(diagnosis.fecha).isoformat() if diagnosis else None,
             'evaluations': evaluations_by_patient[patient.pk],
@@ -510,6 +554,26 @@ def doctor_dashboard_data(doctor):
             'routineFeedback': routine_feedback_by_patient[patient.pk],
         })
     return data
+
+
+def doctor_home_summary(doctor):
+    sessions = Sesion.objects.filter(paciente__doctor=doctor)
+    today = timezone.localdate()
+    return {
+        'today_sessions': sessions.filter(
+            fecha__date=today,
+            estado__in=(
+                Sesion.ESTADO_PROGRAMADA,
+                Sesion.ESTADO_COMPLETADA,
+                Sesion.ESTADO_NO_ASISTIO,
+            ),
+        ).count(),
+        'pending_tickets': SolicitudReagendamiento.objects.filter(
+            sesion__paciente__doctor=doctor,
+            estado=SolicitudReagendamiento.ESTADO_PENDIENTE,
+        ).count(),
+        'open_sessions': sessions.filter(estado=Sesion.ESTADO_PROGRAMADA).count(),
+    }
 
 
 def diagnostic_modification_request_payloads(doctor):
@@ -676,26 +740,17 @@ def routine_template_payloads(doctor):
 
 def patient_progress_payload(paciente, videos=None):
     evaluations = list(paciente.evaluaciones.order_by('fecha', 'pk'))
-    latest_values = {}
-    for evaluation in evaluations:
-        if evaluation.metrica:
-            key = (evaluation.metrica.strip().casefold(), evaluation.unidad.strip().casefold())
-            latest_values[key] = evaluation
-
+    measurements = load_measurements_for_evaluations(evaluations)
+    objectives = list(paciente.objetivos.select_related('metrica_catalogo').all())
+    objective_states = goal_completion_states(
+        objectives,
+        measurements=measurements,
+    )
     goals = []
-    for goal in paciente.objetivos.all():
-        current = latest_values.get((goal.metrica.strip().casefold(), goal.unidad.strip().casefold()))
-        completed = bool(current and (
-            current.valor_actual is not None
-            and (
-                current.valor_actual <= goal.valor_objetivo
-                if goal.direccion == ObjetivoTerapeutico.DIRECCION_MENOR
-                else current.valor_actual >= goal.valor_objetivo
-            )
-        ))
+    for goal in objectives:
         goals.append({
             'name': goal.nombre,
-            'completed': completed,
+            'completed': objective_states[goal.pk]['completed'],
         })
 
     sessions = list(Sesion.objects.filter(
@@ -886,23 +941,23 @@ def save_routine_template(request):
     if template_id:
         if not template_id.isdecimal():
             messages.error(request, 'La plantilla seleccionada no es válida.')
-            return redirect('/principal/#dashboard')
+            return redirect('/principal/#rutinas')
         template = get_object_or_404(PlantillaRutina, pk=int(template_id), doctor=doctor)
 
     form = SaveRoutineTemplateForm(request.POST)
     if not form.is_valid():
         messages.error(request, 'Revisa el nombre y la descripción de la plantilla.')
-        return redirect('/principal/#dashboard')
+        return redirect('/principal/#rutinas')
 
     video_catalog = load_videos()
     videos_by_id = {video['video_id']: (index, video) for index, video in enumerate(video_catalog)}
     selected_ids = request.POST.getlist('video_ids')
     if not selected_ids:
         messages.error(request, 'Selecciona al menos un video para la plantilla.')
-        return redirect('/principal/#dashboard')
+        return redirect('/principal/#rutinas')
     if len(selected_ids) != len(set(selected_ids)) or any(video_id not in videos_by_id for video_id in selected_ids):
         messages.error(request, 'La selección de videos no es válida.')
-        return redirect('/principal/#dashboard')
+        return redirect('/principal/#rutinas')
 
     ordered_videos = []
     seen_orders = set()
@@ -911,7 +966,7 @@ def save_routine_template(request):
         order_text = request.POST.get(f'orden_{catalog_index}', '').strip()
         if not order_text.isdecimal() or int(order_text) < 1 or int(order_text) in seen_orders:
             messages.error(request, 'Define un orden único y válido para cada video seleccionado.')
-            return redirect('/principal/#dashboard')
+            return redirect('/principal/#rutinas')
         order = int(order_text)
         seen_orders.add(order)
         ordered_videos.append((order, video))
@@ -939,7 +994,7 @@ def save_routine_template(request):
             for order, video in ordered_videos
         ])
     messages.success(request, f'Plantilla «{template.nombre}» guardada.')
-    return redirect('/principal/#dashboard')
+    return redirect('/principal/#rutinas')
 
 
 @require_login
@@ -970,7 +1025,7 @@ def manage_routine_template(request, plantilla_id):
         messages.success(request, 'Plantilla activada.')
     else:
         messages.error(request, 'La acción solicitada no es válida.')
-    return redirect('/principal/#dashboard')
+    return redirect('/principal/#rutinas')
 
 
 @require_login
@@ -1283,22 +1338,15 @@ def principal_view(request):
     calendar_sessions = []
     request.session.pop('diagnostico_id', None)
     diagnostico = Diagnostico.objects.filter(usuario=usuario).first() if usuario.is_paciente else None
-    active_view = 'dashboard' if usuario.is_doctor else 'inicio'
+    active_view = 'inicio'
     paciente = Paciente.objects.filter(usuario=usuario).select_related('doctor').first()
     if usuario.is_paciente and paciente is None:
-        paciente = Paciente.objects.filter(email=current_user_email, usuario__isnull=True).first()
-        if paciente:
-            paciente.usuario = usuario
-            paciente.save(update_fields=['usuario'])
-        else:
-            paciente = Paciente.objects.create(
-                email=current_user_email,
-                nombre=usuario.nombre,
-                usuario=usuario,
-                doctor=None,
-                avance=0,
-                estado=Paciente.ESTADO_INICIAL,
-            )
+        from crear_cuenta.services import enlazar_paciente_con_usuario
+
+        try:
+            paciente = enlazar_paciente_con_usuario(usuario)
+        except ValidationError as error:
+            return HttpResponse(error.messages[0], status=409)
 
     diagnostic_initial = {
         'zona_afectada': (
@@ -1460,8 +1508,12 @@ def principal_view(request):
     patient_progress = patient_progress_payload(paciente, videos) if paciente and usuario.is_paciente else None
     if usuario.is_doctor:
         routine_templates, routine_template_data = routine_template_payloads(usuario)
+        clinical_metric_catalog = list(Metrica.objects.order_by('nombre', 'pk'))
+        clinical_measurement_formset = MedicionClinicaFormSet(prefix='mediciones')
     else:
         routine_templates, routine_template_data = [], {}
+        clinical_metric_catalog = []
+        clinical_measurement_formset = None
 
     return render(request, 'principal.html', {
         'show_security_tips': show_security_tips,
@@ -1481,6 +1533,7 @@ def principal_view(request):
         'doctor_routine_history': doctor_routine_history,
         'doctor_posture_history': doctor_posture_history,
         'doctor_session_history': doctor_session_history,
+        'doctor_home_summary': doctor_home_summary(usuario) if usuario.is_doctor else {},
         'patient_diagnostic_modification_request': (
             patient_diagnostic_modification_payload(paciente)
             if usuario.is_paciente else None
@@ -1527,6 +1580,8 @@ def principal_view(request):
         'routine_templates': routine_templates,
         'routine_template_data': routine_template_data,
         'routine_weekdays': [(0, 'L'), (1, 'M'), (2, 'X'), (3, 'J'), (4, 'V'), (5, 'S'), (6, 'D')],
+        'clinical_metric_catalog': clinical_metric_catalog,
+        'clinical_measurement_formset': clinical_measurement_formset,
         'recent_videos': recent_history['items'],
         'recent_history_pagination': recent_history,
     })
@@ -1572,117 +1627,142 @@ def update_appearance_preference(request):
 @require_POST
 def add_paciente_view(request):
     current_user_email = request.session.get('current_user', '')
-    usuario = get_object_or_404(Usuario, email=current_user_email)
-    if not usuario.is_doctor:
-        messages.error(request, 'Solo un especialista puede añadir pacientes.')
+    usuario = Usuario.objects.filter(
+        email__iexact=current_user_email,
+        role=Usuario.ROLE_DOCTOR,
+        is_active=True,
+    ).first()
+    wants_json = request_prefers_json(request)
+
+    def finish(message, success=False, status=200, invitation_sent=False):
+        if wants_json:
+            return JsonResponse({
+                'success': success,
+                'message': message,
+                'invitation_sent': invitation_sent,
+            }, status=status)
+        if success:
+            messages.success(request, message)
+        else:
+            messages.error(request, message)
         return redirect('principal')
+
+    if not usuario:
+        return finish('Solo un especialista puede añadir pacientes.', status=403)
 
     existing_patient_id = (request.POST.get('existing_patient_id') or '').strip()
     if existing_patient_id:
         try:
-            paciente = Paciente.objects.select_related('usuario').get(
-                pk=int(existing_patient_id),
-                doctor__isnull=True,
-            )
-        except (Paciente.DoesNotExist, ValueError):
-            messages.error(request, 'El paciente seleccionado no está disponible para asignación.')
-            return redirect('principal')
+            patient_id = int(existing_patient_id)
+        except ValueError:
+            return finish('El paciente seleccionado no está disponible para asignación.', status=400)
 
-        paciente.doctor = usuario
-        paciente.save(update_fields=['doctor'])
-        messages.success(request, f'Paciente {paciente.nombre} asignado correctamente.')
-        return redirect('principal')
+        try:
+            with transaction.atomic():
+                paciente = Paciente.objects.select_for_update().filter(
+                    pk=patient_id,
+                    doctor__isnull=True,
+                ).select_related('usuario').first()
+                if not paciente:
+                    return finish('El paciente seleccionado no está disponible para asignación.', status=400)
+                if not paciente.usuario_id:
+                    return finish(
+                        'Este paciente aún no tiene cuenta. Regístralo con su correo en «O registra un paciente nuevo» para completar sus datos y enviarle la invitación.',
+                        status=400,
+                    )
+                updated = Paciente.objects.filter(
+                    pk=patient_id,
+                    doctor__isnull=True,
+                ).update(doctor=usuario)
+                if not updated:
+                    return finish('El paciente seleccionado no está disponible para asignación.', status=400)
+        except IntegrityError:
+            return finish('El paciente seleccionado no está disponible para asignación.', status=400)
+        return finish(f'Paciente {paciente.nombre} asignado correctamente.', success=True)
 
     nombre = (request.POST.get('nombre') or '').strip()
-    email = (request.POST.get('email') or '').strip()
-    edad = (request.POST.get('edad') or '').strip()
+    email = request.POST.get('email') or ''
+    telefono = request.POST.get('telefono') or ''
+    edad = request.POST.get('edad') or ''
     zona_afectada = (request.POST.get('zona_afectada') or '').strip()
-    avance = (request.POST.get('avance') or '0').strip()
 
-    if not nombre or not email:
-        messages.error(request, 'Completa al menos el nombre y el correo del paciente.')
-        return redirect('principal')
+    if len(nombre) < 3:
+        return finish('Ingresa el nombre completo del paciente.', status=400)
 
     try:
-        paciente, created = Paciente.objects.get_or_create(
+        from crear_cuenta.services import crear_paciente_con_cuenta
+
+        paciente, created, invitation_sent, invitation_error = crear_paciente_con_cuenta(
+            doctor=usuario,
+            nombre=nombre,
             email=email,
-            defaults={
-                'nombre': nombre,
-                'doctor': usuario,
-                'usuario': None,
-                'edad': int(edad) if edad else 0,
-                'zona_afectada': zona_afectada,
-                'avance': int(avance) if avance else 0,
-                'estado': Paciente.ESTADO_INICIAL,
-            },
+            telefono=telefono,
+            edad=edad,
+            zona_afectada=zona_afectada,
+            request=request,
         )
-    except ValueError:
-        messages.error(request, 'La edad y el avance deben ser valores numéricos válidos.')
-        return redirect('principal')
+    except ValidationError as error:
+        return finish(error.messages[0], status=400)
+    except IntegrityError:
+        return finish('Ya existe una cuenta con ese correo.', status=400)
 
-    paciente.nombre = nombre
-    paciente.doctor = usuario
-    paciente.email = email
-    if edad:
-        paciente.edad = int(edad)
-    if zona_afectada:
-        paciente.zona_afectada = zona_afectada
-    if avance:
-        paciente.avance = min(100, max(0, int(avance)))
-    paciente.recalcular_estado()
-    paciente.save(update_fields=['nombre', 'doctor', 'email', 'edad', 'zona_afectada', 'avance', 'estado'])
-
-    if created:
-        messages.success(request, f'Paciente {nombre} añadido correctamente.')
+    if invitation_sent:
+        message = f'Paciente {paciente.nombre} creado y se envió la invitación a su correo.'
     else:
-        messages.success(request, f'Paciente {nombre} actualizado correctamente.')
-    return redirect('principal')
+        message = 'Paciente creado, pero no se pudo enviar la invitación. Puedes reenviarla desde su expediente.'
+        if invitation_error:
+            logger.warning('No se pudo enviar la invitación de paciente_id=%s.', paciente.pk)
+    return finish(
+        message,
+        success=True,
+        invitation_sent=invitation_sent,
+    )
 
 
 @require_login
-def doctor_patients_api(request, doctor_id):
-    doctor = get_object_or_404(Usuario, pk=doctor_id, role='doctor')
-    current_doctor = get_object_or_404(
-        Usuario,
-        email=request.session.get('current_user', ''),
-        role='doctor',
-    )
-    if current_doctor.pk != doctor.pk:
-        return JsonResponse({'error': 'No tienes permiso para consultar estos pacientes.'}, status=403)
-    if request.method == 'POST':
-        nombre = (request.POST.get('nombre') or '').strip()
-        email = (request.POST.get('email') or '').strip()
-        if not nombre or not email:
-            return JsonResponse({'ok': False, 'error': 'Faltan nombre o correo.'}, status=400)
-        edad = request.POST.get('edad') or 0
-        zona_afectada = request.POST.get('zona_afectada') or ''
-        avance = request.POST.get('avance') or 0
-        try:
-            paciente, created = Paciente.objects.get_or_create(
-                email=email,
-                defaults={
-                    'nombre': nombre,
-                    'doctor': doctor,
-                    'edad': int(edad),
-                    'zona_afectada': zona_afectada,
-                    'avance': min(100, max(0, int(avance))),
-                },
-            )
-        except ValueError:
-            return JsonResponse({'ok': False, 'error': 'Edad o avance inválidos.'}, status=400)
-        paciente.nombre = nombre
-        paciente.doctor = doctor
-        paciente.edad = int(edad)
-        paciente.zona_afectada = zona_afectada
-        paciente.avance = min(100, max(0, int(avance)))
-        paciente.recalcular_estado()
-        paciente.save()
-        return JsonResponse({'ok': True, 'created': created, 'paciente': paciente_detail_payload(paciente)})
+@require_POST
+@cache_control(no_store=True)
+def resend_patient_invitation(request, paciente_id):
+    paciente = dashboard_patient_for_doctor(request, paciente_id)
+    if not paciente:
+        return JsonResponse({
+            'success': False,
+            'message': 'No tienes permiso para enviar esta invitación.',
+            'invitation_sent': False,
+        }, status=403)
 
-    pacientes = Paciente.objects.filter(doctor=doctor).select_related('usuario').order_by('-avance', 'nombre')
+    if not patient_invitation_pending(paciente):
+        return JsonResponse({
+            'success': False,
+            'message': 'Este paciente no tiene una invitación pendiente.',
+            'invitation_sent': False,
+        }, status=400)
+
+    if not cache.add(f'patient-invitation-resend:{paciente.pk}', '1', timeout=60):
+        return JsonResponse({
+            'success': False,
+            'message': 'Espera un minuto antes de reenviar la invitación.',
+            'invitation_sent': False,
+        }, status=429)
+
+    from crear_cuenta.invitations import enviar_invitacion_paciente
+
+    enviado, _ = enviar_invitacion_paciente(
+        request,
+        paciente.usuario,
+        paciente,
+        paciente.doctor,
+    )
+    if not enviado:
+        return JsonResponse({
+            'success': False,
+            'message': 'No se pudo enviar la invitación. Intenta nuevamente en un minuto.',
+            'invitation_sent': False,
+        }, status=502)
     return JsonResponse({
-        'doctor_id': doctor.pk,
-        'items': [paciente_detail_payload(paciente) for paciente in pacientes],
+        'success': True,
+        'message': 'La invitación se envió al correo del paciente.',
+        'invitation_sent': True,
     })
 
 
@@ -2181,6 +2261,7 @@ def doctor_dashboard_data_api(request):
     return JsonResponse({
         'patients': doctor_dashboard_data(doctor),
         'pending_reschedule_requests': reschedule_request_payloads(doctor),
+        'summary': doctor_home_summary(doctor),
     })
 
 
@@ -2238,23 +2319,95 @@ def register_clinical_evaluation(request, paciente_id):
         return HttpResponseForbidden('Solo el especialista asignado puede registrar evaluaciones.')
 
     form = EvaluacionClinicaForm(request.POST)
-    if form.is_valid():
-        evaluation = form.save(commit=False)
-        evaluation.paciente = paciente
-        evaluation.save()
-        refresh_patient_progress(paciente)
+    formset_data = request.POST.copy()
+    formset_prefix = 'mediciones'
+    if f'{formset_prefix}-TOTAL_FORMS' not in formset_data:
+        formset_data.update({
+            f'{formset_prefix}-TOTAL_FORMS': '0',
+            f'{formset_prefix}-INITIAL_FORMS': '0',
+            f'{formset_prefix}-MIN_NUM_FORMS': '0',
+            f'{formset_prefix}-MAX_NUM_FORMS': '1000',
+        })
+    evaluation = form.save(commit=False)
+    evaluation.paciente = paciente
+    formset = MedicionClinicaFormSet(
+        formset_data,
+        instance=evaluation,
+        prefix=formset_prefix,
+    )
+    if form.is_valid() and formset.is_valid():
+        with transaction.atomic():
+            evaluation.save()
+            formset.instance = evaluation
+            formset.save()
+            refresh_patient_progress(paciente)
         message = f'Evaluación clínica de {paciente.nombre} registrada.'
         if request_prefers_json(request):
             return JsonResponse({'success': True, 'message': message})
         messages.success(request, message)
     else:
-        message = 'No se pudo registrar la evaluación: ' + ' '.join(
+        errors = [
             error for errors in form.errors.values() for error in errors
+        ]
+        errors.extend(str(error) for error in formset.non_form_errors())
+        errors.extend(
+            str(error)
+            for measurement_form in formset.forms
+            for field_errors in measurement_form.errors.values()
+            for error in field_errors
         )
+        message = 'No se pudo registrar la evaluación: ' + ' '.join(errors)
         if request_prefers_json(request):
             return JsonResponse({'success': False, 'error': message}, status=400)
         messages.error(request, message)
-    return redirect('/principal/#dashboard')
+    return redirect('/principal/#inicio')
+
+
+@require_login
+@require_POST
+def create_metric(request):
+    doctor = Usuario.objects.filter(
+        email=request.session.get('current_user', ''),
+        role=Usuario.ROLE_DOCTOR,
+        is_active=True,
+    ).first()
+    if not doctor:
+        return JsonResponse(
+            {'success': False, 'error': 'Solo un médico activo puede crear métricas.'},
+            status=403,
+        )
+
+    form = MetricaForm(request.POST)
+    if not form.is_valid():
+        errors = ' '.join(
+            error for field_errors in form.errors.values() for error in field_errors
+        )
+        return JsonResponse({'success': False, 'error': errors}, status=400)
+
+    try:
+        with transaction.atomic():
+            metrica = form.save(commit=False)
+            metrica.creado_por = doctor
+            metrica.save()
+    except IntegrityError:
+        if Metrica.objects.filter(nombre__iexact=form.cleaned_data['nombre']).exists():
+            return JsonResponse({
+                'success': False,
+                'error': 'Ya existe una métrica con ese nombre, sin distinguir mayúsculas.',
+            }, status=400)
+        raise
+
+    return JsonResponse({
+        'success': True,
+        'metric': {
+            'id': metrica.pk,
+            'name': metrica.nombre,
+            'unit': metrica.unidad,
+            'direction': metrica.direccion_mejora,
+            'valueMin': str(metrica.valor_min) if metrica.valor_min is not None else None,
+            'valueMax': str(metrica.valor_max) if metrica.valor_max is not None else None,
+        },
+    })
 
 
 @require_login
@@ -2283,7 +2436,7 @@ def add_therapeutic_goal(request, paciente_id):
         if request_prefers_json(request):
             return JsonResponse({'success': False, 'error': message}, status=400)
         messages.error(request, message)
-    return redirect('/principal/#dashboard')
+    return redirect('/principal/#inicio')
 
 
 @require_login
@@ -2300,7 +2453,10 @@ def schedule_session(request, paciente_id):
     if form.is_valid():
         session = form.save(commit=False)
         session.paciente = paciente
-        session.objetivo = session.objetivo_terapeutico.nombre
+        session.objetivo = (
+            session.objetivo_terapeutico.nombre
+            if session.objetivo_terapeutico else 'Sesión general'
+        )
         conflicto = session_schedule_conflict(
             paciente,
             session.fecha,
@@ -2311,7 +2467,7 @@ def schedule_session(request, paciente_id):
             if request_prefers_json(request):
                 return JsonResponse({'success': False, 'error': message}, status=409)
             messages.error(request, message)
-            return redirect('/principal/#dashboard')
+            return redirect('/principal/#inicio')
         session.save()
         record_session_management(
             session,
@@ -2351,7 +2507,7 @@ def schedule_session(request, paciente_id):
         messages.error(request, message)
     if request_prefers_json(request):
         return JsonResponse({'success': True, 'message': f'Sesión agendada para {paciente.nombre}.'})
-    return redirect('/principal/#dashboard')
+    return redirect('/principal/#inicio')
 
 
 def record_session_management(
@@ -2389,6 +2545,8 @@ def complete_session(request, sesion_id):
         is_active=True,
     ).first()
     if not doctor:
+        if request_prefers_json(request):
+            return JsonResponse({'success': False, 'error': 'Solo un especialista puede registrar sesiones.'}, status=403)
         return HttpResponseForbidden('Solo un especialista puede registrar sesiones.')
 
     session = get_object_or_404(
@@ -2397,8 +2555,10 @@ def complete_session(request, sesion_id):
         paciente__doctor=doctor,
     )
     if session.estado != Sesion.ESTADO_PROGRAMADA:
+        if request_prefers_json(request):
+            return JsonResponse({'success': False, 'error': 'La sesión ya no está programada.'}, status=409)
         messages.info(request, 'La sesión ya no está programada.')
-        return redirect('/principal/#dashboard')
+        return redirect('/principal/#inicio')
 
     new_status = request.POST.get('estado', Sesion.ESTADO_COMPLETADA)
     if new_status not in {
@@ -2406,8 +2566,12 @@ def complete_session(request, sesion_id):
         Sesion.ESTADO_CANCELADA,
         Sesion.ESTADO_NO_ASISTIO,
     }:
+        if request_prefers_json(request):
+            return JsonResponse({'success': False, 'error': 'Selecciona un estado válido para la sesión.'}, status=400)
         return HttpResponseForbidden('Selecciona un estado válido para la sesión.')
     if new_status in {Sesion.ESTADO_COMPLETADA, Sesion.ESTADO_NO_ASISTIO} and session.fecha > timezone.now():
+        if request_prefers_json(request):
+            return JsonResponse({'success': False, 'error': 'No se puede registrar este estado antes de la fecha de la sesión.'}, status=409)
         return HttpResponseForbidden('No se puede registrar este estado antes de la fecha de la sesión.')
 
     old_status = session.estado
@@ -2426,33 +2590,50 @@ def complete_session(request, sesion_id):
     )
     refresh_patient_progress(session.paciente)
     status_label = session.get_estado_display().lower()
+    if request_prefers_json(request):
+        return JsonResponse({
+            'success': True,
+            'session_id': session.pk,
+            'status': session.estado,
+            'status_display': session.get_estado_display(),
+        })
     messages.success(request, f'Sesión de {session.paciente.nombre} actualizada: {status_label}.')
-    return redirect('/principal/#dashboard')
+    return redirect('/principal/#inicio')
 
 
 def paciente_detail_payload(paciente):
-    evaluations = [
-        {
+    clinical_evaluations = list(paciente.evaluaciones.order_by('-fecha', '-pk'))
+    measurements = load_measurements_for_evaluations(clinical_evaluations)
+    measurement_payloads = measurements_by_evaluation(measurements)
+    evaluations = []
+    for item in clinical_evaluations:
+        item_measurements = measurement_payloads.get(item.pk, [])
+        primary_measurement = next(
+            (measurement for measurement in item_measurements if not measurement['isEva']),
+            None,
+        )
+        evaluations.append({
             'date': timezone.localtime(item.fecha).strftime('%d/%m/%Y %H:%M'),
             'date_iso': timezone.localtime(item.fecha).isoformat(),
             'pain': item.nivel_dolor,
-            'metric': item.metrica,
-            'value': float(item.valor_actual) if item.valor_actual is not None else None,
-            'unit': item.unidad,
-        }
-        for item in paciente.evaluaciones.order_by('-fecha', '-pk')
-    ]
-    goals = [
-        {
+            'metric': primary_measurement['name'] if primary_measurement else '',
+            'value': primary_measurement['value'] if primary_measurement else None,
+            'unit': primary_measurement['unit'] if primary_measurement else '',
+            'measurements': item_measurements,
+        })
+    goals = []
+    for item in paciente.objetivos.select_related('metrica_catalogo').all():
+        metrica = item.metrica_catalogo
+        goals.append({
             'id': item.pk,
             'name': item.nombre,
-            'metric': item.metrica,
+            'metricId': item.metrica_catalogo_id,
+            'metric': metrica.nombre if metrica else '',
             'direction': item.get_direccion_display(),
             'target': float(item.valor_objetivo),
-            'unit': item.unidad,
-        }
-        for item in paciente.objetivos.all()
-    ]
+            'unit': metrica.unidad if metrica else '',
+            'createdAt': timezone.localtime(item.creado_en).isoformat(),
+        })
     routines = []
     assignments = paciente.rutinas_asignadas.prefetch_related(
         'ejercicios',
@@ -2524,6 +2705,7 @@ def paciente_detail_payload(paciente):
         'nombre': paciente.nombre,
         'email': paciente.email,
         'edad': paciente.edad,
+        'invitationPending': patient_invitation_pending(paciente),
         'zona_afectada': paciente.zona_afectada,
         'avance': paciente.avance,
         'estado': paciente.estado,
@@ -2844,7 +3026,7 @@ def update_profile_view(request):
     if not isinstance(data, dict):
         return JsonResponse({'success': False, 'error': 'La solicitud no contiene datos válidos.'}, status=400)
 
-    form = ProfileUpdateForm(data)
+    form = ProfileUpdateForm(data, role=usuario.role)
     if not form.is_valid():
         error = next(iter(form.errors.values()))[0]
         return JsonResponse({'success': False, 'error': error}, status=400)
@@ -2852,33 +3034,64 @@ def update_profile_view(request):
     nombre = form.cleaned_data['nombre']
     email = form.cleaned_data['email']
     telefono = form.cleaned_data['telefono']
-    if Usuario.objects.exclude(pk=usuario.pk).filter(email=email).exists():
+    edad = form.cleaned_data['edad']
+    existing_users = list(
+        Usuario.objects.exclude(pk=usuario.pk).filter(email__iexact=email).order_by('pk')[:2]
+    )
+    if len(existing_users) > 1:
+        return JsonResponse({'success': False, 'error': 'Hay más de un registro con ese correo. Contacta al administrador.'}, status=400)
+    if existing_users:
         return JsonResponse({'success': False, 'error': 'Ya existe una cuenta con ese correo.'}, status=400)
 
     correo_anterior = usuario.email
     paciente = Paciente.objects.filter(usuario=usuario).first()
     if paciente is None:
         paciente = Paciente.objects.filter(email=correo_anterior).first()
-    if paciente and email != correo_anterior and Paciente.objects.exclude(pk=paciente.pk).filter(email=email).exists():
-        return JsonResponse({'success': False, 'error': 'Ese correo ya está asociado a otro paciente.'}, status=400)
+    if paciente and email != correo_anterior:
+        existing_patients = list(
+            Paciente.objects.exclude(pk=paciente.pk)
+            .filter(email__iexact=email)
+            .order_by('pk')[:2]
+        )
+        if len(existing_patients) > 1:
+            return JsonResponse({'success': False, 'error': 'Hay más de un registro con ese correo. Contacta al administrador.'}, status=400)
+        if existing_patients:
+            return JsonResponse({'success': False, 'error': 'Ese correo ya está asociado a otro paciente.'}, status=400)
 
-    with transaction.atomic():
-        usuario.nombre = nombre
-        usuario.email = email
-        usuario.telefono = telefono
-        usuario.save(update_fields=['nombre', 'email', 'telefono'])
+    try:
+        from crear_cuenta.services import actualizar_contacto
 
-        if paciente:
-            paciente.nombre = nombre
-            paciente.email = email
-            paciente.telefono = telefono
-            paciente.save(update_fields=['nombre', 'email', 'telefono'])
+        with transaction.atomic():
+            usuario.nombre = nombre
+            usuario.email = email
+            usuario.save(update_fields=['nombre', 'email'])
 
-        if email != correo_anterior:
-            VideoView.objects.filter(user_email=correo_anterior).update(user_email=email)
-            request.session['current_user'] = email
+            if paciente:
+                paciente.nombre = nombre
+                paciente.email = email
+                paciente.save(update_fields=['nombre', 'email'])
 
-    return JsonResponse({'success': True, 'email': email})
+            actualizar_contacto(
+                usuario,
+                telefono=telefono,
+                edad=edad,
+                paciente=paciente,
+            )
+
+            if email != correo_anterior:
+                VideoView.objects.filter(user_email=correo_anterior).update(user_email=email)
+                request.session['current_user'] = email
+    except IntegrityError:
+        return JsonResponse({'success': False, 'error': 'Ya existe una cuenta con ese correo.'}, status=400)
+    except ValidationError as error:
+        return JsonResponse({'success': False, 'error': error.messages[0]}, status=400)
+
+    return JsonResponse({
+        'success': True,
+        'email': email,
+        'telefono': telefono,
+        'edad': edad,
+    })
 
 
 @require_login

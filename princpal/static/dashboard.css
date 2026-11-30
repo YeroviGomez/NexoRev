@@ -6,6 +6,47 @@
   color: var(--dashboard-ink);
 }
 
+.doctor-home-view { width: 100%; max-width: 1440px; margin: 0 auto; color: var(--dashboard-ink); }
+.doctor-home-view > .page-head { margin-bottom: 1.2rem; }
+.doctor-home-view .dashboard-eyebrow { margin: 0 0 0.45rem; color: var(--dashboard-green); font-size: 0.74rem; font-weight: 800; letter-spacing: 0.12em; }
+.doctor-home-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.9rem; margin-bottom: 1.2rem; }
+.doctor-home-stat { display: grid; gap: 0.35rem; padding: 1rem 1.15rem; border: 1px solid var(--dashboard-line); border-radius: 0.85rem; background: #fff; box-shadow: 0 0.35rem 1.3rem rgba(26, 58, 67, 0.045); }
+.doctor-home-stat > span { color: var(--dashboard-muted); font-size: 0.85rem; font-weight: 650; }
+.doctor-home-stat > strong { color: #197c5d; font-size: 1.8rem; line-height: 1.1; }
+.doctor-home-stat > small { color: var(--dashboard-muted); font-size: 0.75rem; }
+.doctor-home-section { display: grid; gap: 0.8rem; margin: 0 0 1.35rem; }
+.doctor-home-section-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; }
+.doctor-home-section-heading h2 { margin: 0; color: #17382f; font-size: 1.2rem; }
+.doctor-home-section-heading p { margin: 0.25rem 0 0; color: var(--dashboard-muted); font-size: 0.86rem; }
+.doctor-quick-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.7rem; }
+.doctor-quick-actions .quick-link { justify-content: center; min-height: 3.2rem; margin: 0; border-color: #cfe4dc; color: #17684f; background: #fff; text-align: center; }
+.doctor-quick-actions .quick-link:hover, .doctor-quick-actions .quick-link:focus-visible { border-color: #12856a; background: #effaf5; outline: 3px solid rgba(18, 133, 106, 0.2); outline-offset: 2px; }
+.doctor-home-section .dashboard-card { margin-bottom: 0; }
+.doctor-home-section .diagnostic-requests-panel { padding: clamp(1rem, 2.5vw, 1.5rem); }
+.doctor-patients-heading { align-items: center; }
+.doctor-patients-heading .doctor-filters { justify-content: flex-end; }
+.doctor-patient-details { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.6rem; margin: 0; }
+.doctor-patient-details > div { min-width: 0; padding: 0.65rem 0.75rem; border-radius: 0.65rem; background: var(--surface-soft); }
+.doctor-patient-details dt { color: var(--muted); font-size: 0.74rem; }
+.doctor-patient-details dd { margin: 0.2rem 0 0; color: var(--text); font-size: 0.85rem; font-weight: 700; overflow-wrap: anywhere; }
+.patient-diagnosis-btn { border: 0; font: inherit; font-weight: 700; cursor: pointer; }
+.doctor-form-modal { width: min(42rem, calc(100vw - 2rem)); max-width: none; max-height: min(90vh, 52rem); margin: auto; overflow: auto; border: 1px solid #cfe4dc; border-radius: 1rem; padding: 0; color: var(--text); background: var(--surface); box-shadow: 0 1.5rem 5rem rgb(15 23 42 / 28%); }
+.doctor-form-modal::backdrop { background: rgb(10 20 24 / 60%); backdrop-filter: blur(2px); }
+.doctor-form-modal-card { display: grid; gap: 1rem; padding: clamp(1rem, 3vw, 1.5rem); }
+.doctor-form-modal-card > header { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; }
+.doctor-profile-context { margin: 0; color: var(--dashboard-muted); font-size: 0.9rem; }
+.doctor-profile-context strong { color: var(--dashboard-green); }
+.doctor-form-modal-card h2 { margin: 0; color: var(--text); font-size: 1.25rem; }
+.doctor-modal-close { width: 2.4rem; height: 2.4rem; flex: 0 0 auto; border: 1px solid var(--line); border-radius: 50%; color: var(--text); background: var(--surface-strong); font-size: 1.5rem; line-height: 1; cursor: pointer; }
+.doctor-form-modal :is(button, input, select, textarea):focus-visible { outline: 3px solid #16876b; outline-offset: 3px; }
+.doctor-form-modal .doctor-add-patient-form { margin: 0; padding: 0; border: 0; background: transparent; }
+.doctor-add-patient-feedback { min-height: 1.3em; margin: 0; color: #a43b3b; font-size: 0.85rem; }
+.doctor-form-modal label.profile-patient-selector { display: none; }
+.session-row-overdue { border-left: 4px solid #b33a3a; background: #fff8f6; }
+.session-row-overdue > * { font-weight: 700; }
+.session-complete-form { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.session-complete-button { white-space: normal; }
+
 .dashboard-heading {
   display: flex;
   align-items: flex-end;
@@ -158,6 +199,11 @@
 .dashboard-form label span { color: #84929a; font-weight: 450; }
 .dashboard-form input:not([type="checkbox"]), .dashboard-form select, .dashboard-form textarea { width: 100%; }
 .dashboard-form .dashboard-form-wide { grid-column: 1 / -1; }
+.clinical-measurements-fieldset { display: grid; gap: 0.65rem; min-width: 0; margin: 0; padding: 0.75rem; border: 1px solid #d7e0e4; border-radius: 0.65rem; }
+.clinical-measurements-fieldset legend { padding: 0 0.25rem; color: #536572; font-size: 0.78rem; font-weight: 700; }
+.clinical-measurement-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(7rem, 0.45fr) auto; align-items: end; gap: 0.55rem; }
+.clinical-measurement-row[hidden] { display: none; }
+.clinical-measurement-row [name$="-DELETE"] { display: none; }
 .dashboard-submit, .session-complete-button { min-height: 2.55rem; padding: 0.5rem 0.8rem; border: 0; border-radius: 0.62rem; background: #128365; color: #fff; font-size: 0.82rem; font-weight: 700; cursor: pointer; }
 .dashboard-submit:hover, .session-complete-button:hover { background: #0d7056; }
 .session-complete-form { margin: 0; }
@@ -232,6 +278,21 @@ body.dark-mode .routine-schedule-summary, body.dark-mode .routine-assignment-mes
 body.dark-mode .routine-assignment-message.is-error { color: #ffb7b7; }
 
 body.dark-mode .dashboard-view { color: #f1f5f7; }
+body.dark-mode .doctor-home-view { color: #f1f5f7; }
+body.dark-mode .doctor-home-stat, body.dark-mode .doctor-quick-actions .quick-link { border-color: #343b4a; color: #e2eeeb; background: #1a1a24; }
+body.dark-mode .doctor-home-section-heading h2 { color: #e3f5ed; }
+body.dark-mode .doctor-home-section-heading p, body.dark-mode .doctor-home-stat > span, body.dark-mode .doctor-home-stat > small { color: #b3c0c8; }
+body.dark-mode .doctor-home-stat > strong { color: #8ee0b9; }
+body.dark-mode .doctor-patient-details > div { background: #202833; }
+body.dark-mode .doctor-patient-details dt { color: #aab9c1; }
+body.dark-mode .doctor-patient-details dd { color: #e2eeeb; }
+body.dark-mode .doctor-form-modal { border-color: #343b4a; color: #f1f5f7; background: #1a1a24; }
+body.dark-mode .doctor-form-modal-card h2, body.dark-mode .doctor-modal-close { color: #f1f5f7; }
+body.dark-mode .clinical-measurements-fieldset { border-color: #42495a; }
+body.dark-mode .clinical-measurements-fieldset legend { color: #c2cdd2; }
+body.dark-mode .doctor-profile-context strong { color: #8ee0b9; }
+body.dark-mode .doctor-modal-close { border-color: #42495a; background: #23232d; }
+body.dark-mode .session-row-overdue { border-left-color: #f28a8a; background: #362528; }
 body.dark-mode .dashboard-kpi, body.dark-mode .dashboard-card, body.dark-mode .dashboard-filters { background: #1a1a24; border-color: #343b4a; }
 body.dark-mode .dashboard-heading h1, body.dark-mode .dashboard-card-heading h2 { color: #e3f5ed; }
 body.dark-mode .dashboard-heading > div > p:not(.dashboard-eyebrow), body.dark-mode .dashboard-card-heading p, body.dark-mode .dashboard-kpi p, body.dark-mode .dashboard-kpi > small { color: #b3c0c8; }
@@ -271,12 +332,15 @@ body.dark-mode .pain-alert-note-label { color: #c1d0d4; }
 body.dark-mode .pain-alert-note-label textarea { border-color: #46515d; color: #e2eeeb; background: #202833; }
 
 .weekly-report-view { max-width: 1440px; }
-.weekly-report-filters { align-items: flex-end; }
-.weekly-report-filters > label { min-width: 12rem; }
-.weekly-report-filters .weekly-report-patient-filter { min-width: min(100%, 19rem); }
-.weekly-report-patient-filter select { min-height: 7rem; }
-.weekly-report-week-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.weekly-report-filter-help { flex-basis: 100%; margin: -0.35rem 0 0; color: var(--dashboard-muted); font-size: 0.78rem; }
+.weekly-report-filters { display: grid; grid-template-columns: minmax(0, 31rem) minmax(16rem, 24rem); align-items: start; gap: 0.75rem 1rem; }
+.weekly-report-week-control { display: flex; align-items: flex-end; gap: 0.65rem; min-width: 0; }
+.weekly-report-week-control > label { flex: 1 1 12rem; min-width: 0; }
+.weekly-report-week-control input { width: 100%; min-width: 0; }
+.weekly-report-week-actions { display: grid; grid-template-columns: repeat(2, max-content); gap: 0.5rem; flex: 0 0 auto; }
+.weekly-report-filters .weekly-report-patient-filter { width: 100%; min-width: 0; }
+.weekly-report-patient-filter select { width: 100%; height: auto; min-height: 7rem; }
+.weekly-report-filter-help { grid-column: 1 / -1; margin: 0; color: var(--dashboard-muted); font-size: 0.78rem; }
+.weekly-report-filters > .dashboard-submit { grid-column: 1 / -1; justify-self: start; }
 .weekly-report-downloads { display: flex; flex-wrap: wrap; gap: 0.65rem; margin: 0 0 1rem; }
 .weekly-report-downloads button[disabled] { cursor: wait; opacity: 0.65; }
 .weekly-report-state { margin: 0 0 1rem; padding: 0.85rem 1rem; border: 1px solid #cbe9dc; border-radius: 0.7rem; color: #17614b; background: #effaf4; }
@@ -299,20 +363,30 @@ body.dark-mode .weekly-report-state.is-error { border-color: #75494b; color: #ff
 }
 
 @media (max-width: 760px) {
+  .doctor-quick-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .doctor-patients-heading { align-items: flex-start; flex-direction: column; }
+  .doctor-patients-heading .doctor-filters { justify-content: flex-start; }
   .dashboard-profile-context { align-items: flex-start; flex-direction: column; }
   .dashboard-chart-grid, .dashboard-workspace { grid-template-columns: minmax(0, 1fr); }
+  .weekly-report-filters { grid-template-columns: minmax(0, 1fr); }
+  .weekly-report-filter-help, .weekly-report-filters > .dashboard-submit { grid-column: 1; }
   .dashboard-chart-wide, .dashboard-chart-full { grid-column: 1; }
   .dashboard-heading { align-items: flex-start; flex-direction: column; }
   .dashboard-heading-actions { justify-content: flex-start; }
 }
 
 @media (max-width: 560px) {
+  .doctor-home-summary { grid-template-columns: 1fr; }
+  .doctor-patient-details { grid-template-columns: 1fr; }
+  .doctor-home-section-heading { align-items: flex-start; flex-direction: column; }
+  .doctor-quick-actions { grid-template-columns: 1fr; }
   .dashboard-kpis { grid-template-columns: minmax(0, 1fr); gap: 0.65rem; }
   .weekly-report-kpis { grid-template-columns: minmax(0, 1fr); }
   .dashboard-kpi { min-height: 125px; }
   .dashboard-filters { align-items: stretch; flex-direction: column; }
   .dashboard-filters label, .dashboard-filters select, .dashboard-filters input, .dashboard-reset { width: 100%; }
-  .weekly-report-week-actions { flex-direction: column; }
+  .weekly-report-week-control { align-items: stretch; flex-direction: column; }
+  .weekly-report-week-actions { grid-template-columns: minmax(0, 1fr); }
   .weekly-report-downloads { flex-direction: column; }
   .dashboard-card { padding: 0.95rem 0.85rem; }
   .donut-layout { gap: 0.1rem; }

@@ -18,7 +18,8 @@
       }, { once: true });
     })();
   </script>
-  <link rel="stylesheet" href="{% static 'estilo.css' %}?v=19">
+  <link rel="stylesheet" href="{% static 'estilo.css' %}?v=20">
+  <link rel="stylesheet" href="{% static 'princpal/css/submit-lock.css' %}?v=2">
   {% if video.is_local %}<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/plyr@3.7.8/dist/plyr.css">{% endif %}
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
   {% if video.hls_url %}<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>{% endif %}
@@ -582,18 +583,19 @@
     const csrfToken = "{{ csrf_token }}";
     const closeMotivation = () => { motivationModal.hidden = true; };
     if (completeButton) completeButton.addEventListener('click', async () => {
-      if (completeButton.disabled) return;
-      completeButton.disabled = true;
-      completeButton.classList.add('is-loading');
       try {
-        const response = await fetch(completeUrl, {
-          method: 'POST',
-          headers: { 'X-CSRFToken': csrfToken, 'X-Requested-With': 'XMLHttpRequest' },
-        });
-        const data = await response.json();
-        if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo guardar el progreso.');
-        completeButton.classList.remove('is-loading');
-        completeButton.disabled = false;
+        const data = await window.NexoSubmitLock.withLock(completeButton, async () => {
+          const response = await fetch(completeUrl, {
+            method: 'POST',
+            headers: { 'X-CSRFToken': csrfToken, 'X-Requested-With': 'XMLHttpRequest' },
+          });
+          const result = await response.json();
+          if (!response.ok || !result.success) {
+            throw new Error(result.error || 'No se pudo guardar el progreso.');
+          }
+          return result;
+        }, { label: 'Guardando…' });
+        if (!data) return;
         completeButton.classList.toggle('is-completed', data.completed);
         completeButton.querySelector('span:last-child').textContent = data.completed
           ? 'Desmarcar como completada'
@@ -607,8 +609,6 @@
           }
         }
       } catch (error) {
-        completeButton.disabled = false;
-        completeButton.classList.remove('is-loading');
         videoLoadError.textContent = error.message;
         videoLoadError.hidden = false;
       }
@@ -647,7 +647,8 @@
     <script type="module" src="{% static 'princpal/js/postura.js' %}?v=3"></script>
   {% endif %}
   {% if usuario and usuario.role == 'doctor' and usuario.is_active %}
-    <script type="module" src="{% static 'princpal/js/posture-config.js' %}?v=2"></script>
+    <script src="{% static 'princpal/js/submit-lock.js' %}?v=2"></script>
+    <script type="module" src="{% static 'princpal/js/posture-config.js' %}?v=3"></script>
   {% endif %}
   {% include "principal/scroll_to_top.html" %}
 </body>

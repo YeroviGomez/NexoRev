@@ -1,0 +1,10 @@
+{% extends "notificaciones/email/base.html" %}
+{% block titulo %}Crea tu contraseña de Nexo ReV{% endblock %}
+{% block contenido %}
+<p>Hola {{ paciente_nombre }},</p>
+<p>{{ especialista_nombre }} creó tu cuenta para que puedas usar Nexo ReV.</p>
+<p style="margin:28px 0;">
+  <a href="{{ enlace_invitacion }}" style="display:inline-block;padding:12px 20px;border-radius:6px;background:#0f766e;color:#ffffff;text-decoration:none;font-weight:bold;">Crear mi contraseña</a>
+</p>
+<p>El enlace estará disponible durante {{ vigencia_dias }} días y dejará de funcionar después de crear tu contraseña.</p>
+{% endblock %}

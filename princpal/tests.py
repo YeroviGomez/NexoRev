@@ -611,10 +611,10 @@ class RescheduleRequestTests(TestCase):
 		self.assertEqual(calendar_session['patient'], self.paciente.nombre)
 		self.assertEqual(calendar_session['request']['id'], request_id)
 		self.assertEqual(calendar_session['request']['status'], SolicitudReagendamiento.ESTADO_PENDIENTE)
+		self.assertEqual(calendar_session['request']['reason'], 'Tengo una cita médica ese día.')
 		self.assertEqual(calendar_session['status'], 'reagendamiento_solicitado')
 		self.assertEqual(self.sesion.estado, Sesion.ESTADO_PROGRAMADA)
 		self.assertContains(calendar_response, 'Solicitudes de cambio de sesión')
-		self.assertContains(calendar_response, 'Tengo una cita médica ese día.')
 		self.assertContains(calendar_response, self.paciente.nombre)
 
 		dashboard_response = self.doctor_client.get(reverse('doctor_dashboard_data'))
@@ -1670,7 +1670,8 @@ class MedicalDashboardTests(TestCase):
 		response = self.client.get(reverse('doctor_dashboard_data'))
 
 		self.assertEqual(page.status_code, 200)
-		self.assertEqual(page.context['active_view'], 'dashboard')
+		self.assertEqual(page.context['active_view'], 'inicio')
+		self.assertContains(page, 'Tu consulta de hoy')
 		self.assertContains(page, 'Dashboard médico')
 		self.assertEqual(response.status_code, 200)
 		patient_data = response.json()['patients'][0]
@@ -1680,6 +1681,66 @@ class MedicalDashboardTests(TestCase):
 		self.assertEqual(patient_data['goals'][0]['direction'], ObjetivoTerapeutico.DIRECCION_MAYOR)
 		self.assertEqual(patient_data['sessions'][0]['id'], session.pk)
 		self.assertTrue(patient_data['sessions'][0]['completed'])
+
+	def test_doctor_home_is_operational_and_dashboard_is_read_only(self):
+		page = self.client.get(reverse('principal'))
+		content = page.content.decode()
+		dashboard_view = content.split('id="dashboardView"', 1)[1].split('id="routinesView"', 1)[0]
+
+		self.assertContains(page, 'id="inicioDoctorView"')
+		for heading in (
+			'Acceso rápido',
+			'Solicitudes de cambio de sesión',
+			'Sesiones programadas',
+			'Retroalimentación de rutinas',
+			'Pacientes asignados',
+		):
+			self.assertContains(page, heading)
+		self.assertContains(page, 'id="doctorTodaySessions"')
+		self.assertContains(page, 'id="doctorPendingTickets"')
+		self.assertContains(page, 'id="doctorOpenSessions"')
+		for chart_id in ('painChart', 'goalsChart', 'sessionsChart', 'progressChart', 'comparisonChart'):
+			self.assertIn(f'id="{chart_id}"', dashboard_view)
+		self.assertNotIn('<form', dashboard_view)
+		self.assertNotIn('dashboardPatientSummary', content)
+
+	def test_doctor_home_summary_uses_real_assigned_session_and_request_counts(self):
+		session = Sesion.objects.create(
+			paciente=self.patient,
+			fecha=timezone.now(),
+			objetivo='Seguimiento',
+			estado=Sesion.ESTADO_PROGRAMADA,
+		)
+		SolicitudReagendamiento.objects.create(
+			sesion=session,
+			motivo='Solicito otro horario.',
+			fecha_original=session.fecha,
+			fecha_propuesta=timezone.now() + timedelta(days=2),
+		)
+
+		page = self.client.get(reverse('principal'))
+
+		self.assertEqual(page.context['doctor_home_summary'], {
+			'today_sessions': 1,
+			'pending_tickets': 1,
+			'open_sessions': 1,
+		})
+		self.assertContains(page, self.patient.nombre)
+
+	def test_patient_keeps_patient_home_and_cannot_access_doctor_dashboard_data(self):
+		patient_client = Client()
+		session = patient_client.session
+		session['current_user'] = self.patient_user.email
+		session.save()
+
+		page = patient_client.get(reverse('principal'))
+		dashboard_data = patient_client.get(reverse('doctor_dashboard_data'))
+
+		self.assertEqual(page.status_code, 200)
+		self.assertEqual(page.context['active_view'], 'inicio')
+		self.assertContains(page, 'Bienvenido a Nexo ReV')
+		self.assertNotContains(page, 'id="inicioDoctorView"')
+		self.assertEqual(dashboard_data.status_code, 403)
 
 	def test_pain_alert_section_is_rendered_only_for_doctors(self):
 		doctor_page = self.client.get(reverse('principal'))

@@ -1,0 +1,21 @@
+<form class="dashboard-form routine-assignment-form" id="routineForm" method="post" data-action-template="{% url 'assign_routine' 0 %}">
+  {% csrf_token %}
+  <section class="routine-form-block">
+    <h3>Asignación</h3>
+    <div class="routine-assignment-fields">
+      <label>Paciente<select name="patient_id" required><option value="">Selecciona un paciente</option></select></label>
+      <label>Rutina<select name="plantilla" id="routineTemplateSelect" required><option value="">Selecciona una plantilla</option>{% for template in routine_templates %}<option value="{{ template.pk }}" {% if not template.activa or not template.ejercicios.exists %}disabled{% endif %}>{{ template.nombre }}{% if not template.activa %} (desactivada){% elif not template.ejercicios.exists %} (sin ejercicios){% endif %}</option>{% endfor %}</select></label>
+    </div>
+  </section>
+  <section class="routine-form-block">
+    <h3>Programación</h3>
+    <div class="routine-date-row"><label>Fecha de inicio<input name="fecha_inicio" type="date" lang="es" required></label><label>Fecha de fin<input name="fecha_fin" type="date" lang="es" required></label></div>
+    <fieldset class="routine-weekdays"><legend>Días de la semana</legend><div class="routine-weekday-row">{% for day, label in routine_weekdays %}<label class="routine-weekday-chip"><input type="checkbox" name="dias_semana" value="{{ day }}"><span>{{ label }}</span></label>{% endfor %}</div>
+      <div class="routine-day-shortcuts" aria-label="Atajos de días"><button type="button" data-weekday-preset="weekdays">Lun-Vie</button><button type="button" data-weekday-preset="alternate">Alternos</button><button type="button" data-weekday-preset="all">Todos</button></div>
+    </fieldset>
+    <p class="routine-schedule-summary" id="routineScheduleSummary" aria-live="polite">Selecciona fechas y días para ver el número de sesiones.</p>
+  </section>
+  <section class="routine-form-block routine-dose-block"><h3>Dosis</h3><div class="routine-dose-list" id="routineDoseList"><p class="routine-dose-empty">Selecciona una plantilla para ver sus ejercicios.</p></div></section>
+  <p class="routine-assignment-message" id="routineAssignmentMessage" role="status" hidden></p>
+  <button type="submit" class="dashboard-submit">Asignar rutina</button>
+</form>

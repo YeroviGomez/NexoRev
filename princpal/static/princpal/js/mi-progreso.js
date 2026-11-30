@@ -308,35 +308,35 @@
     const form = event.target.closest('.patient-routine-feedback-form');
     if (!form) return;
     event.preventDefault();
-    const submit = form.querySelector('button[type="submit"]');
+    if (!form.reportValidity()) return;
     const message = form.querySelector('.patient-routine-feedback-message');
-    submit.disabled = true;
     message.hidden = true;
-    try {
-      const url = root.dataset.completeRoutineUrl.replace(
-        '/0/completar/',
-        `/${form.dataset.occurrenceId}/completar/`,
-      );
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'X-CSRFToken': document.querySelector('meta[name="csrf-token"]')?.content || '',
-          Accept: 'application/json',
-        },
-        body: new FormData(form),
-      });
-      const data = await response.json();
-      if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo completar la rutina.');
-      if (await refreshProgress()) {
-        window.showSuccess('Rutina completada', data.message || 'Tu progreso se actualizó correctamente.');
-      } else {
-        window.showAlert('Rutina completada', 'Se guardó tu rutina, pero el progreso no pudo actualizarse todavía.');
+    await window.NexoSubmitLock.withLock(form, async () => {
+      try {
+        const url = root.dataset.completeRoutineUrl.replace(
+          '/0/completar/',
+          `/${form.dataset.occurrenceId}/completar/`,
+        );
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'X-CSRFToken': document.querySelector('meta[name="csrf-token"]')?.content || '',
+            Accept: 'application/json',
+          },
+          body: new FormData(form),
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo completar la rutina.');
+        if (await refreshProgress()) {
+          window.showSuccess('Rutina completada', data.message || 'Tu progreso se actualizó correctamente.');
+        } else {
+          window.showAlert('Rutina completada', 'Se guardó tu rutina, pero el progreso no pudo actualizarse todavía.');
+        }
+      } catch (error) {
+        message.textContent = error instanceof Error ? error.message : String(error);
+        message.hidden = false;
       }
-    } catch (error) {
-      message.textContent = error instanceof Error ? error.message : String(error);
-      message.hidden = false;
-      submit.disabled = false;
-    }
+    }, { label: 'Guardando…' });
   });
 
   window.setInterval(refreshProgress, 60000);

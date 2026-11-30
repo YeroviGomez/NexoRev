@@ -163,31 +163,28 @@
       }
     }
 
-    saveButton.disabled = true;
-    saveButton.textContent = 'Guardando…';
-    try {
-      const response = await fetch(form.dataset.url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-CSRFToken': form.querySelector('[name="csrfmiddlewaretoken"]').value,
-          'X-Requested-With': 'XMLHttpRequest',
-        },
-        body: JSON.stringify({ questions }),
-      });
-      const data = await response.json();
-      if (!response.ok || !data.success) throw new Error(data.error || 'No se pudieron guardar las preguntas.');
+    await window.NexoSubmitLock.withLock(form, async () => {
+      try {
+        const response = await fetch(form.dataset.url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': form.querySelector('[name="csrfmiddlewaretoken"]').value,
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+          body: JSON.stringify({ questions }),
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.error || 'No se pudieron guardar las preguntas.');
 
-      rows.forEach((row) => {
-        row.querySelector('.security-question-answer').value = '';
-        row.querySelector('.security-question-answer').placeholder = 'Respuesta actualizada; vuelve a escribirla para cambiarla';
-      });
-      showFeedback(data.message);
-    } catch (error) {
-      showFeedback(error.message || 'No se pudieron guardar las preguntas. Inténtalo nuevamente.', true);
-    } finally {
-      saveButton.disabled = false;
-      saveButton.textContent = 'Guardar preguntas';
-    }
+        rows.forEach((row) => {
+          row.querySelector('.security-question-answer').value = '';
+          row.querySelector('.security-question-answer').placeholder = 'Respuesta actualizada; vuelve a escribirla para cambiarla';
+        });
+        showFeedback(data.message);
+      } catch (error) {
+        showFeedback(error.message || 'No se pudieron guardar las preguntas. Inténtalo nuevamente.', true);
+      }
+    }, { label: 'Guardando…' });
   });
 })();
