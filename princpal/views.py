@@ -1739,7 +1739,7 @@ def add_paciente_view(request):
                 paciente = Paciente.objects.select_for_update().filter(
                     pk=patient_id,
                     doctor__isnull=True,
-                ).select_related('usuario').first()
+                ).first()
                 if not paciente:
                     return finish('El paciente seleccionado no está disponible para asignación.', status=400)
                 if not paciente.usuario_id:

@@ -1642,6 +1642,28 @@ class MedicalDashboardTests(TestCase):
 		session['current_user'] = self.doctor.email
 		session.save()
 
+	def test_doctor_can_assign_registered_patient_without_specialist(self):
+		patient_user = Usuario.objects.create(
+			email='available-patient@example.com',
+			nombre='Paciente disponible',
+		)
+		patient = Paciente.objects.create(
+			usuario=patient_user,
+			nombre=patient_user.nombre,
+			email=patient_user.email,
+		)
+
+		response = self.client.post(
+			reverse('agregar_paciente'),
+			{'existing_patient_id': patient.pk},
+			HTTP_ACCEPT='application/json',
+		)
+
+		self.assertEqual(response.status_code, 200)
+		self.assertTrue(response.json()['success'])
+		patient.refresh_from_db()
+		self.assertEqual(patient.doctor, self.doctor)
+
 	def test_dashboard_uses_assigned_patient_clinical_records(self):
 		evaluation = EvaluacionClinica.objects.create(
 			paciente=self.patient,
