@@ -101,7 +101,7 @@
       <span class="summary-symbol" aria-hidden="true">✓</span>
       <p>Rutinas completadas</p>
       <strong><span id="patientRoutinesCompleted">{{ patient_progress.routinesCompleted }}</span><small> / <span id="patientRoutinesAssigned">{{ patient_progress.routinesAssigned }}</span></small></strong>
-      <span>rutinas programadas hasta hoy</span>
+      <span><span id="patientRoutinesPending">{{ patient_progress.routinesPending }}</span> pendientes · <span id="patientRoutinesPercent">{{ patient_progress.components.routines }}%</span> del total</span>
     </article>
     <article class="patient-progress-card patient-summary-card summary-streak">
       <span class="summary-symbol" aria-hidden="true">↗</span>

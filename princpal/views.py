@@ -374,7 +374,7 @@ def recent_video_history(videos, email, page_number=1):
     )
 
 
-def completed_video_history(videos_by_id, email, page_number=1):
+def completed_video_history(videos_by_id, email, page_number=1, paciente=None):
     completed_views = VideoView.objects.filter(
         user_email=email,
         completed=True,
@@ -383,14 +383,93 @@ def completed_video_history(videos_by_id, email, page_number=1):
     ).values('video_id').annotate(
         last_activity=Max('completed_at'),
     ).order_by('-last_activity', 'video_id')
+    video_items = list(completed_views)
+    completed_occurrences = []
+    routine_video_ids = set()
+    if paciente:
+        completed_occurrences = list(
+            OcurrenciaRutina.objects.filter(
+                asignacion__paciente=paciente,
+                completada_en__isnull=False,
+            ).select_related('asignacion').prefetch_related(
+                'asignacion__ejercicios',
+            ).order_by('-completada_en', '-pk')
+        )
 
-    return build_video_history_page(
-        completed_views,
-        videos_by_id,
-        'completed_at',
-        page_number,
-        email,
+    items = []
+    for occurrence in completed_occurrences:
+        assignment = occurrence.asignacion
+        occurrence_video_ids = {assignment.video_id}
+        occurrence_video_ids.update(
+            exercise.video_id for exercise in assignment.ejercicios.all()
+        )
+        routine_video_ids.update(occurrence_video_ids)
+        display_video_id = next(
+            (
+                video_id for video_id in [assignment.video_id, *sorted(occurrence_video_ids)]
+                if video_id in videos_by_id
+            ),
+            None,
+        )
+        video_index, video = videos_by_id.get(display_video_id, (None, None))
+        items.append({
+            'kind': 'routine_occurrence',
+            'title': assignment.titulo,
+            'video_id': display_video_id,
+            'preview_image': video.get('preview_image', '') if video else '',
+            'completed_at': occurrence.completada_en,
+            'catalog_index': video_index,
+            'posture_review_status': 'sin_registro',
+            'pain': occurrence.nivel_dolor,
+            'difficulty': occurrence.get_dificultad_display(),
+            'comment': occurrence.comentario,
+        })
+
+    video_ids = [item['video_id'] for item in video_items if item['video_id'] not in routine_video_ids]
+    latest_views = VideoView.objects.filter(
+        user_email=email,
+        video_id__in=video_ids,
+        completed=True,
+        completed_at__isnull=False,
+    ).order_by('-completed_at', '-pk')
+    posture_status_by_video = {}
+    for view in latest_views:
+        posture_status_by_video.setdefault(view.video_id, (
+            'activa' if view.posture_review_enabled is True
+            else 'inactiva' if view.posture_review_enabled is False
+            else 'sin_registro'
+        ))
+    for item in video_items:
+        video_id = item['video_id']
+        if video_id in routine_video_ids:
+            continue
+        video_index, video = videos_by_id[video_id]
+        items.append({
+            'kind': 'video',
+            'title': video['title'],
+            'video_id': video_id,
+            'preview_image': video.get('preview_image', ''),
+            'completed_at': item['last_activity'],
+            'catalog_index': video_index,
+            'posture_review_status': posture_status_by_video.get(video_id, 'sin_registro'),
+        })
+
+    items.sort(
+        key=lambda item: (item['completed_at'], item['title'].casefold()),
+        reverse=True,
     )
+    page_number = get_page_number(page_number)
+    total = len(items)
+    page_count = max((total + VIDEO_PAGE_SIZE - 1) // VIDEO_PAGE_SIZE, 1)
+    page_number = min(page_number, page_count)
+    start = (page_number - 1) * VIDEO_PAGE_SIZE
+    return {
+        'items': items[start:start + VIDEO_PAGE_SIZE],
+        'count': total,
+        'page': page_number,
+        'has_previous': page_number > 1,
+        'has_next': start + VIDEO_PAGE_SIZE < total,
+    }
 
 
 def normalize_youtube_url(url):
@@ -872,7 +951,7 @@ def patient_progress_payload(paciente, videos=None):
         'fecha': timezone.localtime(paciente.fecha_registro).isoformat(),
         'avance': paciente.avance,
     }]
-    routines = routine_items
+    pending_routines = [routine for routine in routine_items if not routine['completed']]
     return {
         'recoveryPercent': recovery_percent,
         'stage': paciente.estado,
@@ -885,6 +964,7 @@ def patient_progress_payload(paciente, videos=None):
         'sessionsPlanned': len(due_sessions),
         'routinesCompleted': completed_due_routines,
         'routinesAssigned': len(due_routines),
+        'routinesPending': len(due_routines) - completed_due_routines,
         'streak': streak,
         'lastSession': timezone.localtime(last_session).isoformat() if last_session else None,
         'dailyRoutinesAssigned': len(todays_routines),
@@ -894,7 +974,7 @@ def patient_progress_payload(paciente, videos=None):
         'dailyPendingAssignments': sum(not routine['completed'] for routine in todays_routines),
         'evaluationFavorable': favorable_evaluations,
         'evaluationTotal': evaluation_comparisons,
-        'routines': routines,
+        'routines': pending_routines,
         'components': {
             'goals': goal_percent,
             'sessions': session_percent,
@@ -1499,12 +1579,9 @@ def principal_view(request):
         videos_by_id,
         current_user_email,
         request.GET.get('completed_page', 1),
+        paciente=paciente if usuario.is_paciente else None,
     )
-    completed_event_count = VideoView.objects.filter(
-        user_email=current_user_email,
-        completed=True,
-        completed_at__isnull=False,
-    ).count()
+    completed_event_count = completed_history['count']
     patient_progress = patient_progress_payload(paciente, videos) if paciente and usuario.is_paciente else None
     if usuario.is_doctor:
         routine_templates, routine_template_data = routine_template_payloads(usuario)
@@ -2806,6 +2883,12 @@ def history_view(request):
     videos = load_videos()
     videos_by_id = {video['video_id']: (index, video) for index, video in enumerate(videos)}
     email = request.session.get('current_user', '')
+    usuario = Usuario.objects.filter(
+        email=email,
+        is_active=True,
+        role=Usuario.ROLE_PACIENTE,
+    ).first()
+    paciente = Paciente.objects.filter(usuario=usuario).first() if usuario else None
     completed_events = VideoView.objects.filter(
         user_email=email,
         completed=True,
@@ -2815,6 +2898,7 @@ def history_view(request):
         videos_by_id,
         email,
         request.GET.get('completed_page', 1),
+        paciente=paciente,
     )
     recent_history = recent_video_history(
         videos,
@@ -2828,7 +2912,10 @@ def history_view(request):
             {
                 **item,
                 date_field: timezone.localtime(item[date_field]).strftime('%d/%m/%Y %H:%M'),
-                'replay_url': reverse('video_detail', args=[item['catalog_index']]),
+                'replay_url': (
+                    reverse('video_detail', args=[item['catalog_index']])
+                    if item['catalog_index'] is not None else ''
+                ),
             }
             for item in history_page['items']
         ]
@@ -2844,7 +2931,7 @@ def history_view(request):
     serialized_recent = serialize_history_page(recent_history, 'viewed_at')
 
     return JsonResponse({
-        'count': completed_events.count(),
+        'count': completed_history['count'],
         'completed_count': completed_history['count'],
         'completed_video_ids': completed_video_ids,
         'items': serialized_completed['items'],

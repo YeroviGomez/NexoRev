@@ -90,6 +90,7 @@
       <div><h1>Historial</h1><p>Consulta tus videos vistos y completados</p></div>
       <button class="section-guide-trigger" type="button" data-tutorial-view="historial">Guía de uso</button>
     </header>
+    <p class="history-empty" id="historyLoadError" role="alert" hidden></p>
     <div class="history-tabs" role="tablist" aria-label="Tipo de historial">
       <button class="history-tab is-active" id="viewedVideosTab" type="button" role="tab" aria-selected="true" aria-controls="viewedVideosPanel" data-history-tab="viewed">Videos vistos</button>
       <button class="history-tab" id="completedVideosTab" type="button" role="tab" aria-selected="false" aria-controls="completedVideosPanel" data-history-tab="completed">Rutinas completadas</button>
@@ -149,15 +150,20 @@
               <span class="history-video-title">{{ item.title }}</span>
             {% endif %}
             <time>{{ item.completed_at|date:"d/m/Y H:i" }} · Completado</time>
-            <span class="history-posture-status is-{{ item.posture_review_status }}">
-              {% if item.posture_review_status == 'activa' %}Revisión de postura activa{% elif item.posture_review_status == 'inactiva' %}Revisión de postura no activa{% else %}Estado de postura no registrado{% endif %}
-            </span>
+            {% if item.kind == 'routine_occurrence' %}
+              <p class="history-routine-feedback">Dolor: {% if item.pain != None %}{{ item.pain }}/10{% else %}No registrado{% endif %} · Dificultad: {{ item.difficulty|default:"No registrada" }}</p>
+              {% if item.comment %}<p class="history-routine-comment">Comentario: {{ item.comment }}</p>{% endif %}
+            {% else %}
+              <span class="history-posture-status is-{{ item.posture_review_status }}">
+                {% if item.posture_review_status == 'activa' %}Revisión de postura activa{% elif item.posture_review_status == 'inactiva' %}Revisión de postura no activa{% else %}Estado de postura no registrado{% endif %}
+              </span>
+            {% endif %}
           </div>
           {% if item.catalog_index != None %}<a class="history-replay-link" href="{% url 'video_detail' item.catalog_index %}">Volver a ver</a>{% endif %}
         </li>
-        {% empty %}<li class="history-empty">Aún no has completado videos.</li>{% endfor %}
+        {% empty %}<li class="history-empty">Aún no has completado rutinas.</li>{% endfor %}
       </ul>
-      <nav class="history-pagination" aria-label="Páginas de videos completados" data-history-pagination="completed" data-page="{{ completed_history_pagination.page }}" data-has-previous="{{ completed_history_pagination.has_previous|yesno:'true,false' }}" data-has-next="{{ completed_history_pagination.has_next|yesno:'true,false' }}">
+      <nav class="history-pagination" aria-label="Páginas de rutinas completadas" data-history-pagination="completed" data-page="{{ completed_history_pagination.page }}" data-has-previous="{{ completed_history_pagination.has_previous|yesno:'true,false' }}" data-has-next="{{ completed_history_pagination.has_next|yesno:'true,false' }}">
         <button class="history-page-button" type="button" data-page-direction="-1" {% if not completed_history_pagination.has_previous %}disabled{% endif %}>Anterior</button>
         <span class="history-page-number">Página {{ completed_history_pagination.page }}</span>
         <button class="history-page-button" type="button" data-page-direction="1" {% if not completed_history_pagination.has_next %}disabled{% endif %}>Siguiente</button>

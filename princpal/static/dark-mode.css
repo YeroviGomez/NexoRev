@@ -117,6 +117,14 @@ html.dark-mode .diagnostic-form li label, body.dark-mode .diagnostic-form li lab
 html.dark-mode .diagnostic-form li label:has(input:checked), body.dark-mode .diagnostic-form li label:has(input:checked) { background: color-mix(in srgb, var(--step-accent) 22%, #23232d); border-color: var(--step-accent); }
 html.dark-mode .diagnostic-delete-button, body.dark-mode .diagnostic-delete-button { background: #2b1b22; border-color: #7f1d1d; color: #fecaca; }
 html.dark-mode .diagnostic-delete-button:hover, body.dark-mode .diagnostic-delete-button:hover { background: #451a1a; border-color: #ef4444; }
+html.dark-mode .logout-confirm-card, body.dark-mode .logout-confirm-card { border-color: #315a58; background: linear-gradient(150deg, #17212a 42%, #102b2b 100%); }
+html.dark-mode .logout-confirm-card h2, body.dark-mode .logout-confirm-card h2 { color: #f8fafc; }
+html.dark-mode .logout-confirm-card > p, body.dark-mode .logout-confirm-card > p { color: #cbd5e1; }
+html.dark-mode .logout-confirm-eyebrow, body.dark-mode .logout-confirm-eyebrow { color: #5eead4; }
+html.dark-mode .logout-confirm-note, body.dark-mode .logout-confirm-note { border-color: #315a58; color: #c8fff5; background: #123333; }
+html.dark-mode .logout-confirm-note svg, body.dark-mode .logout-confirm-note svg { stroke: #5eead4; }
+html.dark-mode .logout-confirm-cancel, body.dark-mode .logout-confirm-cancel { border-color: #3a3a4e; color: #f8fafc; background: #23232d; }
+html.dark-mode .logout-confirm-cancel:hover, body.dark-mode .logout-confirm-cancel:hover { background: #30303b; }
 html.dark-mode .video-copy, body.dark-mode .video-copy { color: #e6eef0; }
 html.dark-mode .video-copy p, body.dark-mode .video-copy p { color: #cbd6de; }
 html.dark-mode .security-modal, body.dark-mode .security-modal,
@@ -126,6 +134,7 @@ html.dark-mode .video-toolbar, body.dark-mode .video-toolbar,
 html.dark-mode .featured-video-zone, body.dark-mode .featured-video-zone,
 html.dark-mode .video-recommendation-notice, body.dark-mode .video-recommendation-notice,
 html.dark-mode .diagnostic-success-card, body.dark-mode .diagnostic-success-card,
+html.dark-mode .logout-confirm-dialog, body.dark-mode .logout-confirm-dialog,
 html.dark-mode .video-card, body.dark-mode .video-card,
 html.dark-mode .videos-empty, body.dark-mode .videos-empty,
 html.dark-mode .routine-completion, body.dark-mode .routine-completion,
@@ -158,6 +167,11 @@ html.dark-mode .video-recommendation-notice h2, body.dark-mode .video-recommenda
 html.dark-mode .video-recommendation-notice p, body.dark-mode .video-recommendation-notice p,
 html.dark-mode .diagnostic-success-card h2, body.dark-mode .diagnostic-success-card h2,
 html.dark-mode .diagnostic-success-card p, body.dark-mode .diagnostic-success-card p,
+html.dark-mode .logout-confirm-card h2, body.dark-mode .logout-confirm-card h2,
+html.dark-mode .logout-confirm-card > p, body.dark-mode .logout-confirm-card > p,
+html.dark-mode .logout-confirm-note, body.dark-mode .logout-confirm-note,
+html.dark-mode .logout-confirm-eyebrow, body.dark-mode .logout-confirm-eyebrow,
+html.dark-mode .logout-confirm-cancel, body.dark-mode .logout-confirm-cancel,
 html.dark-mode .video-copy h2, body.dark-mode .video-copy h2,
 html.dark-mode .video-copy p, body.dark-mode .video-copy p,
 html.dark-mode .video-count, body.dark-mode .video-count,

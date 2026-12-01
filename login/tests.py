@@ -2,6 +2,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 import re
 from urllib.parse import urlsplit
+from unittest.mock import patch
 
 from django.conf import settings
 from django.contrib.sessions.models import Session
@@ -19,6 +20,19 @@ class TwoFactorLoginTests(TestCase):
 		self.usuario = Usuario.objects.create(email='prueba@gmail.com', nombre='Prueba')
 		self.usuario.set_password('ClaveSegura123')
 		self.usuario.save()
+
+	@override_settings(DEBUG=True)
+	@patch('login.views.send_mail', side_effect=Exception('SMTP no disponible'))
+	def test_email_delivery_failure_keeps_2fa_pending_in_development(self, send_mail_mock):
+		response = self.client.post(reverse('login'), {
+			'email': self.usuario.email,
+			'password': 'ClaveSegura123',
+		})
+
+		self.assertRedirects(response, reverse('verify_2fa'))
+		self.assertIn('pending_2fa_id', self.client.session)
+		verification = TwoFactorCode.objects.get(pk=self.client.session['pending_2fa_id'])
+		self.assertFalse(verification.is_used)
 
 	def test_login_requires_email_code_before_creating_session(self):
 		response = self.client.post(reverse('login'), {

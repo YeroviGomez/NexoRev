@@ -120,7 +120,7 @@
       </svg>
       <span>Guía de uso</span>
     </button>
-    <form method="post" action="{% url 'logout' %}" onsubmit="return confirm('¿Estás seguro de que deseas cortar tu sesión y volver al inicio de sesión?');">
+    <form id="logoutForm" method="post" action="{% url 'logout' %}">
       {% csrf_token %}
       <button class="sidebar-link sidebar-button" type="submit">
       <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -131,4 +131,35 @@
       </button>
     </form>
   </footer>
+
+  <dialog class="logout-confirm-dialog" id="logoutConfirmDialog" aria-labelledby="logoutConfirmTitle" aria-describedby="logoutConfirmMessage">
+    <div class="logout-confirm-card">
+      <span class="logout-confirm-eyebrow"><span aria-hidden="true"></span>Nexo ReV · Seguridad de cuenta</span>
+      <span class="logout-confirm-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+          <path d="M10 17 15 12l-5-5M15 12H3" />
+          <path d="M15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4" />
+        </svg>
+      </span>
+      <h2 id="logoutConfirmTitle">¿Quieres cerrar sesión?</h2>
+      <p id="logoutConfirmMessage">Al salir, volverás a la pantalla de inicio de sesión.</p>
+      <div class="logout-confirm-note">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 11v5M12 8h.01" />
+        </svg>
+        <span>Tu cuenta seguirá segura. Puedes volver a entrar cuando quieras.</span>
+      </div>
+      <div class="logout-confirm-actions">
+        <button class="logout-confirm-cancel" id="cancelLogout" type="button">No, seguir aquí</button>
+        <button class="logout-confirm-submit" id="confirmLogout" type="submit" form="logoutForm">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M10 17 15 12l-5-5M15 12H3" />
+            <path d="M15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4" />
+          </svg>
+          Sí, cerrar sesión
+        </button>
+      </div>
+    </div>
+  </dialog>
 </aside>

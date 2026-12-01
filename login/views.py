@@ -172,6 +172,14 @@ def login_view(request):
                     fail_silently=False,
                 )
             except Exception:
+                logger.exception(
+                    'two_factor_email_failed email=%s debug=%s',
+                    usuario.email,
+                    settings.DEBUG,
+                )
+                if settings.DEBUG:
+                    log_verification_code('Código 2FA', usuario.email, verification.code)
+                    return redirect('verify_2fa')
                 request.session.flush()
                 context['error_message'] = 'No se pudo enviar el código de acceso. Intenta nuevamente.'
             else:

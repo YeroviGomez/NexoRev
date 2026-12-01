@@ -73,7 +73,7 @@
     if (!data.routines.length) {
       const empty = document.createElement('li');
       empty.className = 'patient-progress-empty';
-      empty.textContent = 'Aún no tienes rutinas asignadas. Cuando tu fisioterapeuta te asigne una, aparecerá aquí.';
+      empty.textContent = 'No tienes rutinas pendientes. Cuando tu fisioterapeuta te asigne nuevas rutinas, aparecerán aquí.';
       list.append(empty);
       return;
     }
@@ -255,6 +255,8 @@
     setText('patientSessionsPlanned', data.sessionsPlanned);
     setText('patientRoutinesCompleted', data.routinesCompleted);
     setText('patientRoutinesAssigned', data.routinesAssigned);
+    setText('patientRoutinesPending', data.routinesPending);
+    setText('patientRoutinesPercent', percentage(data.components.routines));
     setText('patientActivityStreak', data.streak);
     setText('patientLastSession', formatDate(data.lastSession));
 

@@ -1,4 +1,27 @@
 const sidebarToggle = document.getElementById("sidebarToggle");
+const logoutForm = document.getElementById("logoutForm");
+const logoutDialog = document.getElementById("logoutConfirmDialog");
+const cancelLogout = document.getElementById("cancelLogout");
+const confirmLogout = document.getElementById("confirmLogout");
+
+if (logoutForm && logoutDialog && cancelLogout && confirmLogout && typeof logoutDialog.showModal === "function") {
+  logoutForm.addEventListener("submit", (event) => {
+    if (logoutForm.dataset.confirmed === "true") {
+      delete logoutForm.dataset.confirmed;
+      return;
+    }
+
+    event.preventDefault();
+    logoutDialog.showModal();
+    cancelLogout.focus();
+  });
+
+  cancelLogout.addEventListener("click", () => logoutDialog.close());
+  confirmLogout.addEventListener("click", () => {
+    logoutForm.dataset.confirmed = "true";
+  });
+}
+
 const navTriggers = document.querySelectorAll("[data-nav]");
 const sidebarLinks = document.querySelectorAll(".sidebar-link[data-nav]");
 const appViews = document.querySelectorAll(".app-view");
@@ -1539,14 +1562,28 @@ const renderHistoryItems = (list, items, kind) => {
     date.textContent = kind === 'completed'
       ? `${item.completed_at} · Completado`
       : `Visto el ${item.viewed_at}`;
-    const postureStatus = document.createElement('span');
-    postureStatus.className = `history-posture-status is-${item.posture_review_status || 'sin_registro'}`;
-    postureStatus.textContent = item.posture_review_status === 'activa'
-      ? 'Revisión de postura activa'
-      : item.posture_review_status === 'inactiva'
-        ? 'Revisión de postura no activa'
-        : 'Estado de postura no registrado';
-    copy.append(title, date, postureStatus);
+    copy.append(title, date);
+    if (item.kind === 'routine_occurrence') {
+      const feedback = document.createElement('p');
+      feedback.className = 'history-routine-feedback';
+      feedback.textContent = `Dolor: ${item.pain === null ? 'No registrado' : `${item.pain}/10`} · Dificultad: ${item.difficulty || 'No registrada'}`;
+      copy.append(feedback);
+      if (item.comment) {
+        const comment = document.createElement('p');
+        comment.className = 'history-routine-comment';
+        comment.textContent = `Comentario: ${item.comment}`;
+        copy.append(comment);
+      }
+    } else {
+      const postureStatus = document.createElement('span');
+      postureStatus.className = `history-posture-status is-${item.posture_review_status || 'sin_registro'}`;
+      postureStatus.textContent = item.posture_review_status === 'activa'
+        ? 'Revisión de postura activa'
+        : item.posture_review_status === 'inactiva'
+          ? 'Revisión de postura no activa'
+          : 'Estado de postura no registrado';
+      copy.append(postureStatus);
+    }
     row.append(thumbnail, copy);
 
     if (item.replay_url) {
@@ -1575,6 +1612,7 @@ const loadHistory = async (pages = {}) => {
   const historyList = document.getElementById('historyList');
   const recentVideosList = document.getElementById('recentVideosList');
   const completedRoutines = document.getElementById('completedRoutines');
+  const historyLoadError = document.getElementById('historyLoadError');
   if (!historyList || !completedRoutines) return;
   try {
     const viewedControls = document.querySelector('[data-history-pagination="viewed"]');
@@ -1586,9 +1624,10 @@ const loadHistory = async (pages = {}) => {
       completed_page: completedPage,
     });
     const response = await fetch(`/principal/api/history/?${params}`, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
-    if (!response.ok) return;
+    if (!response.ok) throw new Error(`No se pudo cargar el historial (${response.status}).`);
     const data = await response.json();
     const mergedCount = Number(data.count || 0) + getCompletedRoutines().length;
+    if (historyLoadError) historyLoadError.hidden = true;
     completedRoutines.dataset.serverCount = String(data.count || 0);
     completedRoutines.textContent = String(mergedCount);
     sessionStorage.removeItem('nexorev_history_dirty');
@@ -1607,6 +1646,10 @@ const loadHistory = async (pages = {}) => {
     if (homeProgressBar) homeProgressBar.style.width = `${Math.min((mergedCount / 6) * 100, 100)}%`;
   } catch (error) {
     console.warn('No se pudo actualizar el historial', error);
+    if (historyLoadError) {
+      historyLoadError.textContent = 'No se pudo cargar el historial. Intenta de nuevo más tarde.';
+      historyLoadError.hidden = false;
+    }
   }
 };
 

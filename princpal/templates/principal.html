@@ -38,7 +38,7 @@
       }
     });
   </script>
-  <link rel="stylesheet" href="{% static 'estilo.css' %}?v=66">
+  <link rel="stylesheet" href="{% static 'estilo.css' %}?v=68">
   <meta name="csrf-token" content="{{ csrf_token }}">
   <script src="https://unpkg.com/htmx.org@2.0.4"></script>
 </head>
@@ -98,7 +98,7 @@
   {% include "principal/scroll_to_top.html" %}
 
   <script src="{% static 'princpal/js/submit-lock.js' %}?v=2" defer></script>
-  <script src="{% static 'princpal/js/principal.js' %}?v=69" defer></script>
+  <script src="{% static 'princpal/js/principal.js' %}?v=70" defer></script>
   {% if usuario and usuario.role == 'doctor' %}
     <script src="{% static 'princpal/js/dashboard.js' %}?v=14" defer></script>
     <script src="{% static 'princpal/js/doctor-home.js' %}?v=4" defer></script>

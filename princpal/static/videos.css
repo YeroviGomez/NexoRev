@@ -66,6 +66,33 @@
 .diagnostic-success-card p { margin: 0 0 1.25rem; color: var(--muted); line-height: 1.5; }
 .diagnostic-success-action { width: 100%; min-height: 2.75rem; border: 0; border-radius: 0.7rem; padding: 0.7rem 1rem; color: #ffffff; background: linear-gradient(135deg, #2563eb, #1d4ed8); font-weight: 700; cursor: pointer; }
 .diagnostic-success-action:hover { background: linear-gradient(135deg, #1d4ed8, #1e40af); }
+.logout-confirm-dialog { position: fixed; inset: 0; width: min(32rem, calc(100% - 2rem)); max-height: calc(100vh - 2rem); max-height: calc(100dvh - 2rem); overflow: auto; margin: auto; border: 0; border-radius: 1.1rem; padding: 0; color: var(--ink); background: transparent; box-shadow: none; font-family: inherit; }
+.logout-confirm-dialog::backdrop { background: rgba(7, 17, 36, 0.62); backdrop-filter: blur(3px); }
+.logout-confirm-card { position: relative; overflow: hidden; padding: 2rem clamp(1.25rem, 5vw, 2.25rem) 1.75rem; border: 1px solid #c8e9e4; border-radius: 1.1rem; background: linear-gradient(150deg, #ffffff 45%, #edfffd 100%); box-shadow: 0 24px 70px rgba(0, 0, 0, 0.28); text-align: center; }
+.logout-confirm-card::before { position: absolute; inset: 0 0 auto; height: 0.35rem; background: linear-gradient(90deg, #009688, #56d7c8, #a5f3e8); content: ""; }
+.logout-confirm-eyebrow { display: flex; align-items: center; justify-content: center; gap: 0.5rem; margin-bottom: 1.35rem; color: #14776f; font-size: 0.75rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
+.logout-confirm-eyebrow > span { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: #009688; box-shadow: 0 0 0 0.25rem #d9f7f2; }
+.logout-confirm-icon { width: 4.25rem; height: 4.25rem; margin: 0 auto 1rem; display: grid; place-items: center; border: 1px solid rgba(0, 150, 136, 0.18); border-radius: 1.3rem; color: #ffffff; background: linear-gradient(145deg, #00a393, #08766f); box-shadow: 0 0.65rem 1.4rem rgba(0, 127, 119, 0.25); transform: rotate(-3deg); }
+.logout-confirm-icon svg { width: 2rem; height: 2rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transform: rotate(3deg); }
+.logout-confirm-card h2 { margin: 0.35rem 0 0.55rem; color: #101828; font-size: clamp(1.5rem, 5vw, 1.8rem); line-height: 1.2; font-weight: 800; }
+.logout-confirm-card > p { max-width: 25rem; margin: 0 auto; color: #596579; font-size: 1rem; line-height: 1.55; }
+.logout-confirm-note { display: flex; align-items: center; gap: 0.7rem; margin: 1.4rem 0 1.5rem; padding: 0.85rem 1rem; border: 1px solid #c8e9e4; border-radius: 0.8rem; color: #14534d; background: rgba(237, 255, 253, 0.9); font-size: 0.88rem; line-height: 1.45; text-align: left; }
+.logout-confirm-note svg { width: 1.35rem; height: 1.35rem; flex: 0 0 auto; fill: none; stroke: #008f83; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.logout-confirm-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+.logout-confirm-actions button { min-height: 3rem; display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; border: 1px solid var(--line); border-radius: 0.75rem; padding: 0.7rem 1rem; font: inherit; font-size: 0.93rem; font-weight: 700; cursor: pointer; transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease; }
+.logout-confirm-actions button:hover { transform: translateY(-1px); }
+.logout-confirm-actions button:focus-visible { outline: 3px solid rgba(0, 150, 136, 0.35); outline-offset: 3px; }
+.logout-confirm-cancel { color: #344155; background: #ffffff; }
+.logout-confirm-cancel:hover { border-color: #9bd9d0; background: #f5fffd; }
+.logout-confirm-actions .logout-confirm-submit { border-color: #b42318; color: #ffffff; background: linear-gradient(135deg, #c24136, #a61b1b); box-shadow: 0 0.35rem 0.8rem rgba(180, 35, 24, 0.2); }
+.logout-confirm-actions .logout-confirm-submit:hover { border-color: #912018; background: linear-gradient(135deg, #b42318, #8f1919); }
+.logout-confirm-submit svg { width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 420px) {
+  .logout-confirm-card { padding: 1.75rem 1rem 1.1rem; }
+  .logout-confirm-eyebrow { margin-bottom: 1.15rem; font-size: 0.68rem; }
+  .logout-confirm-note { align-items: flex-start; }
+  .logout-confirm-actions { grid-template-columns: 1fr; }
+}
 .featured-video-zone { max-width: 1066px; margin: 2rem auto 0; padding: 1.2rem; border: 1px solid #bfe8e1; border-radius: 0.9rem; background: linear-gradient(120deg, #effbf9, #ffffff 70%); }
 .featured-zone-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
 .featured-zone-heading h2 { margin: 0.25rem 0 0; font-size: 1.35rem; }
